@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2025-2026 Vasyl Zakharchenko
+// SPDX-FileCopyrightText: 2025 Vasyl Zakharchenko
 // SPDX-License-Identifier: MIT
 
 // Prepares dist/esm after tsc: marks it as an ES module package (so .js/.d.ts
