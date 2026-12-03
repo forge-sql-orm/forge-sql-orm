@@ -6,7 +6,13 @@ preserved verbatim. The project follows [Semantic Versioning](https://semver.org
 
 > See also: [GitHub Releases](https://github.com/forge-sql-orm/forge-sql-orm/releases).
 
-## [2.2.8] - NEXRELEASE
+## [2.2.9] - NEXRELEASE
+
+📦 Dependency Updates
+
+Updated npm dependencies to their latest versions to improve compatibility, security, and overall maintenance stability.
+
+## [2.2.8] - 03.12.2026
 
 📦 Dependency Updates
 

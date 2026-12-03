@@ -1,9 +1,10 @@
-name: Dependency autoupdate (every 6h)
+name: Dependency autoupdate (every 7h)
 
 on:
   schedule:
-    # Every 6 hours at the top of the hour (00:00, 06:00, 12:00, 18:00 UTC)
-    - cron: "0 */6 * * *"
+    # Every 7 hours at minute 17 (00:17, 07:17, 14:17, 21:17 UTC). Off the
+    # top of the hour: GitHub delays/drops schedules at :00 under load.
+    - cron: "17 */7 * * *"
   workflow_dispatch: {}
 
 permissions:
