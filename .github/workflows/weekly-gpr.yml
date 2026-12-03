@@ -47,7 +47,9 @@ jobs:
       - run: npm run knip
 
       - name: License compliance (no GPL/LGPL/AGPL/copyleft)
-        run: npm run license:check
+        run: |
+          npm install --global @lizenz/checker@0.0.2
+          npm run license:check
 
       - run: npm run lint
       - run: npm run build
@@ -78,6 +80,7 @@ jobs:
           cd forge-sql-orm-extra
           npm ci --ignore-scripts
           node ../scripts/ci/github-packages.mjs install-workspace . "${{ steps.publish_weekly_core.outputs.core_version }}"
+          npm install --global @lizenz/checker@0.0.2
           npm run license:check
           npm run knip
           npm run build

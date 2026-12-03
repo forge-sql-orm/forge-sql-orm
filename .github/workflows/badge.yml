@@ -38,6 +38,9 @@ jobs:
       - name: Install forge-sql-orm-extra deps (for license scan)
         run: cd forge-sql-orm-extra && npm ci --ignore-scripts
 
+      - name: Install license checker (global)
+        run: npm install --global @lizenz/checker@0.0.2
+
       - name: Prepare output dir
         run: mkdir -p output
 
