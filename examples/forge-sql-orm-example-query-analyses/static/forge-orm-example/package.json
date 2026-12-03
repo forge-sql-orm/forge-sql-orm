@@ -4,7 +4,7 @@
   "description": "",
   "dependencies": {
     "@forge/bridge": "^7.4.0",
-    "forge-sql-orm": "^2.2.7",
+    "forge-sql-orm": "^2.2.8",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
@@ -16,7 +16,7 @@
     "@vitejs/plugin-react": "^6.3.1",
     "dotenv": "18.0.10",
     "knip": "^6.50.0",
-    "prettier": "^3.10.1",
+    "prettier": "^3.10.2",
     "prettier-plugin-pkg": "^0.22.1",
     "typescript": "^7.0.2",
     "vite": "^8.4.1"
