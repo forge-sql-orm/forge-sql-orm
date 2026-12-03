@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// SPDX-FileCopyrightText: 2025-2026 Vasyl Zakharchenko
+// SPDX-FileCopyrightText: 2025 Vasyl Zakharchenko
 // SPDX-License-Identifier: MIT
 import { readFileSync, writeFileSync } from "node:fs";
 
-const COPYRIGHT = "2025-2026 Vasyl Zakharchenko";
+const COPYRIGHT = "2025 Vasyl Zakharchenko";
 const LICENSE = "MIT";
 // Tokens split so the REUSE scanner does not try to parse template
 // expressions like `${LICENSE}` as SPDX license expressions.
