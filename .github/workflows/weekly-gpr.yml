@@ -41,15 +41,18 @@ jobs:
       - name: Install core dependencies
         run: npm ci --ignore-scripts
 
+      - name: Install CI tools (lockfile-pinned)
+        run: |
+          npm ci --ignore-scripts --prefix .github/ci-tools
+          echo "$GITHUB_WORKSPACE/.github/ci-tools/node_modules/.bin" >> "$GITHUB_PATH"
+
       - name: REUSE / SPDX compliance
         uses: fsfe/reuse-action@bb774aa972c2a89ff34781233d275075cbddf542 # v5
 
       - run: npm run knip
 
       - name: License compliance (no GPL/LGPL/AGPL/copyleft)
-        run: |
-          npm install --global --ignore-scripts @lizenz/checker@0.0.2
-          npm run license:check
+        run: npm run license:check
 
       - run: npm run lint
       - run: npm run build
@@ -80,7 +83,6 @@ jobs:
           cd forge-sql-orm-extra
           npm ci --ignore-scripts
           node ../scripts/ci/github-packages.mjs install-workspace . "${{ steps.publish_weekly_core.outputs.core_version }}"
-          npm install --global --ignore-scripts @lizenz/checker@0.0.2
           npm run license:check
           npm run knip
           npm run build

@@ -38,8 +38,10 @@ jobs:
       - name: Install forge-sql-orm-extra deps (for license scan)
         run: cd forge-sql-orm-extra && npm ci --ignore-scripts
 
-      - name: Install license checker (global)
-        run: npm install --global --ignore-scripts @lizenz/checker@0.0.2
+      - name: Install CI tools (lockfile-pinned)
+        run: |
+          npm ci --ignore-scripts --prefix .github/ci-tools
+          echo "$GITHUB_WORKSPACE/.github/ci-tools/node_modules/.bin" >> "$GITHUB_PATH"
 
       - name: Prepare output dir
         run: mkdir -p output
