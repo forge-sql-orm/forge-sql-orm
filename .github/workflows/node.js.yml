@@ -127,7 +127,11 @@ jobs:
           echo "cli_version=$(node scripts/ci/github-packages.mjs ci-version forge-sql-orm-cli)" >> "$GITHUB_OUTPUT"
       - name: Merge library + EXTRA + CLI coverage into a single report
         if: steps.gpr.outputs.enabled == 'true' && (env.SONARCLOUD_TOKEN != '' || env.QLTY_COVERAGE_TOKEN != '' || env.CODACY_API_TOKEN != '')
-        run: npm run coverage:merge
+        run: |
+          npm install --global --ignore-scripts lcov-result-merger@6.0.0
+          mkdir -p coverage/merged
+          lcov-result-merger "**/coverage/lcov.info" coverage/merged/lcov.info --prepend-source-files --ignore "**/node_modules/**"
+          cp -f coverage/merged/lcov.info coverage/lcov.info
       - name: SonarQube Scan
         if: steps.gpr.outputs.enabled == 'true' && env.SONARCLOUD_TOKEN != ''
         uses: SonarSource/sonarqube-scan-action@c7ee0f9df90b7aa20e8dcf9695dcfe2e7da5b4f2 # v7.2.1
