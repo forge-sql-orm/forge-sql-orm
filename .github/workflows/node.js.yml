@@ -49,7 +49,9 @@ jobs:
         uses: fsfe/reuse-action@bb774aa972c2a89ff34781233d275075cbddf542 # v5
       - run: npm run knip
       - name: License compliance (no GPL/LGPL/AGPL/copyleft)
-        run: npm run license:check
+        run: |
+          npm install --global --ignore-scripts @lizenz/checker@0.0.2
+          npm run license:check
       - run: npm run lint
       - run: npm run build
       - run: npm run format:check
@@ -88,6 +90,7 @@ jobs:
           if [ "${{ github.actor }}" != "dependabot[bot]" ]; then
             node ../scripts/ci/github-packages.mjs install-workspace . "${{ steps.publish_core.outputs.core_version }}"
           fi
+          npm install --global --ignore-scripts @lizenz/checker@0.0.2
           npm run license:check
           npm run knip
           npm run build
