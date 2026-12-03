@@ -8,11 +8,11 @@ preserved verbatim. The project follows [Semantic Versioning](https://semver.org
 
 ## [2.2.8] - NEXRELEASE
 
-⚙️ CI
+📦 Dependency Updates
 
 - Removed the `license-checker-rseidelsohn` dev dependency from `forge-sql-orm` and `forge-sql-orm-extra`. The license compliance check (`npm run license:check`, same copyleft blocklist) now uses [`@lizenz/checker`](https://www.npmjs.com/package/@lizenz/checker), the maintained successor, which is installed globally in CI (`npm install --global --ignore-scripts @lizenz/checker@0.0.2`) instead of being a project dependency. This also drops its transitive dependencies, including a vulnerable `tar`, from the lockfiles. To run the check locally, install it globally first. No runtime or published-package changes.
-
-📦 Dependency Updates
+- Removed the `lcov-result-merger` dev dependency and the `coverage:merge` npm script. The CI step that merges the library, `forge-sql-orm-extra` and CLI coverage reports into a single `coverage/lcov.info` (for SonarCloud, Qlty and Codacy) now installs the tool globally (`npm install --global --ignore-scripts lcov-result-merger@6.0.0`) and runs it directly with the same options.
+- Removed the unused `@vitest/ui` dev dependency (nothing in the repository ran `vitest --ui`).
 
 Updated npm dependencies to their latest versions to improve compatibility, security, and overall maintenance stability.
 
