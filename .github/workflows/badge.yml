@@ -39,7 +39,7 @@ jobs:
         run: cd forge-sql-orm-extra && npm ci --ignore-scripts
 
       - name: Install license checker (global)
-        run: npm install --global @lizenz/checker@0.0.2
+        run: npm install --global --ignore-scripts @lizenz/checker@0.0.2
 
       - name: Prepare output dir
         run: mkdir -p output
