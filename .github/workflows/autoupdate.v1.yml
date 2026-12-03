@@ -1,14 +1,12 @@
-# Drizzle ORM v1 line (3.x): daily dependency autoupdate of the `feat/drizzle-v1` branch.
+# Drizzle ORM v1 line (3.x): manual-only dependency autoupdate of the `feat/drizzle-v1` branch.
 # Scheduled workflows only run from the default branch, so this file lives on `master`
-# and operates on `feat/drizzle-v1`. Independent from autoupdate.yml (master, every 6h):
+# and operates on `feat/drizzle-v1`. Independent from autoupdate.yml (master, every 7h):
 # separate concurrency group, label (`dependencies_updated_v1`) and branch prefix
 # (`dependencies-v1/auto-`) so neither workflow closes or sweeps the other's PRs.
-name: Dependency autoupdate - drizzle-v1 (daily)
+name: Dependency autoupdate - drizzle-v1 (manual)
 
 on:
-  schedule:
-    # Every day at 21:00 UTC
-    - cron: "0 21 * * *"
+  # Cron disabled: run manually via workflow_dispatch.
   workflow_dispatch: {}
 
 permissions:
