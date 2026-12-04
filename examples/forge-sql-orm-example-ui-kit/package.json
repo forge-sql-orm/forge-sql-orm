@@ -15,7 +15,7 @@
   "devDependencies": {
     "eslint-plugin-react-hooks": "^7.1.1",
     "forge-sql-orm-cli": "^2.2.8",
-    "knip": "^6.50.0",
+    "knip": "^6.51.0",
     "typescript": "^7.0.2"
   },
   "dependencies": {
