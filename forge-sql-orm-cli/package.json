@@ -50,7 +50,7 @@
     "drizzle-kit": "^0.31.11",
     "drizzle-orm": "^0.45.4",
     "forge-sql-orm": "^2.2.8",
-    "inquirer": "^14.3.1",
+    "inquirer": "^14.3.2",
     "mysql2": "^3.26.1",
     "reflect-metadata": "^0.2.2",
     "uuid": "^14.0.3"
@@ -61,7 +61,7 @@
     "@typescript-eslint/eslint-plugin": "^8.74.0",
     "@typescript-eslint/parser": "^8.74.0",
     "eslint-config-prettier": "^10.1.9",
-    "knip": "^6.51.1",
+    "knip": "^6.52.0",
     "reflect-metadata": "^0.2.2",
     "typescript": "^6.0.3",
     "vite": "^8.4.1",
