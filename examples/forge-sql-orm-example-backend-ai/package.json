@@ -19,7 +19,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
-    "knip": "^6.52.0",
+    "knip": "^6.53.0",
     "typescript": "^6.0.3"
   },
   "overrides": {
