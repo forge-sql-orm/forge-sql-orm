@@ -4,9 +4,9 @@
   "license": "MIT",
   "private": true,
   "dependencies": {
-    "@forge/events": "^3.0.11",
+    "@forge/events": "^3.0.12",
     "@forge/resolver": "2.0.2",
-    "@forge/sql": "^4.0.11",
+    "@forge/sql": "^4.0.12",
     "drizzle-orm": "^0.45.4",
     "forge-sql-orm": "2.2.8",
     "uuid": "^14.0.3"
