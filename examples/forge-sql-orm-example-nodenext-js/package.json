@@ -6,10 +6,10 @@
   "license": "MIT",
   "private": true,
   "dependencies": {
-    "@forge/bridge": "7.4.0",
-    "@forge/react": "12.6.0",
+    "@forge/bridge": "7.5.0",
+    "@forge/react": "12.6.1",
     "@forge/resolver": "2.0.2",
-    "@forge/sql": "^4.0.11",
+    "@forge/sql": "^4.0.12",
     "drizzle-orm": "^0.45.4",
     "forge-sql-orm": "^2.2.8",
     "forge-sql-orm-extra": "2.2.8",
