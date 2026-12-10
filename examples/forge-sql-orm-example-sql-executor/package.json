@@ -19,7 +19,7 @@
     "knip": "knip"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "forge-sql-orm-cli": "^2.2.8",
     "knip": "^6.55.0",
     "typescript": "^6.0.3"
