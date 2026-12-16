@@ -5,11 +5,11 @@
   "license": "MIT",
   "private": true,
   "dependencies": {
-    "@forge/api": "^8.6.0",
-    "@forge/events": "^3.0.12",
-    "@forge/kvs": "^2.1.4",
+    "@forge/api": "^8.6.1",
+    "@forge/events": "^3.0.13",
+    "@forge/kvs": "^2.1.5",
     "@forge/resolver": "2.0.2",
-    "@forge/sql": "^4.0.12",
+    "@forge/sql": "^4.0.13",
     "drizzle-orm": "^0.45.4",
     "forge-sql-orm": "^2.2.8",
     "forge-sql-orm-extra": "2.2.8"
@@ -27,7 +27,7 @@
   "devDependencies": {
     "@types/node": "^26.6.12",
     "forge-sql-orm-cli": "^2.2.8",
-    "knip": "^6.56.0",
+    "knip": "^6.56.2",
     "typescript": "^6.0.3"
   },
   "overrides": {
