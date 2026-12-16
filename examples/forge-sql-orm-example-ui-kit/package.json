@@ -15,14 +15,14 @@
   "devDependencies": {
     "eslint-plugin-react-hooks": "^7.1.1",
     "forge-sql-orm-cli": "^2.2.8",
-    "knip": "^6.56.0",
+    "knip": "^6.56.2",
     "typescript": "^7.0.2"
   },
   "dependencies": {
     "@forge/bridge": "7.5.1",
-    "@forge/react": "12.6.1",
+    "@forge/react": "12.6.2",
     "@forge/resolver": "2.0.2",
-    "@forge/sql": "^4.0.12",
+    "@forge/sql": "^4.0.13",
     "drizzle-orm": "^0.45.4",
     "forge-sql-orm": "^2.2.8",
     "react": "^18.2.0"
