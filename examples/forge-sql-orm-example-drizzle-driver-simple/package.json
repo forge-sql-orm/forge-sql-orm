@@ -14,7 +14,7 @@
     "drizzle-kit": "^0.31.11",
     "forge-sql-orm-cli": "^2.2.8",
     "knip": "^6.56.0",
-    "mysql2": "^3.26.7",
+    "mysql2": "^3.27.0",
     "typescript": "^6.0.3"
   },
   "scripts": {
