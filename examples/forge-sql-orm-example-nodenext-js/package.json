@@ -6,7 +6,7 @@
   "license": "MIT",
   "private": true,
   "dependencies": {
-    "@forge/bridge": "7.5.0",
+    "@forge/bridge": "7.5.1",
     "@forge/react": "12.6.1",
     "@forge/resolver": "2.0.2",
     "@forge/sql": "^4.0.12",
