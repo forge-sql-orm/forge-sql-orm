@@ -51,7 +51,7 @@
     "drizzle-orm": "^0.45.4",
     "forge-sql-orm": "^2.2.8",
     "inquirer": "^16.0.0",
-    "mysql2": "^3.26.7",
+    "mysql2": "^3.27.0",
     "reflect-metadata": "^0.2.2",
     "uuid": "^14.0.3"
   },
@@ -64,7 +64,7 @@
     "knip": "^6.56.0",
     "reflect-metadata": "^0.2.2",
     "typescript": "^6.0.3",
-    "vite": "^8.4.3",
+    "vite": "^8.4.4",
     "vitest": "^5.1.2",
     "@vitest/coverage-v8": "^5.1.2"
   },
