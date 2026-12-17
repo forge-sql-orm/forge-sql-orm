@@ -11,6 +11,7 @@
   "overrides": {
     "minimatch": "npm:minimatch@latest",
     "glob": "npm:glob@latest",
+    "semver": "npm:semver@latest",
     "tar": "npm:tar@latest"
   }
 }
