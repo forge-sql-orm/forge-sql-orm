@@ -8,6 +8,10 @@ preserved verbatim. The project follows [Semantic Versioning](https://semver.org
 
 ## [2.2.10] - NEXT_RELEASE
 
+🔧 Changes
+
+- Release workflow: the `npm publish --provenance` command now runs as its own workflow step (the packing and SBOM generation moved to `scripts/ci/pack-package.sh`, which no longer publishes). Behavior is unchanged (same tarball, same provenance, still idempotent on re-runs); the explicit step lets OpenSSF Scorecard's Packaging check recognize the npm publishing workflow. No runtime or published-package changes.
+
 📦 Dependency Updates
 
 Updated npm dependencies to their latest versions to improve compatibility, security, and overall maintenance stability.
