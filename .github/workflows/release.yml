@@ -183,7 +183,7 @@ jobs:
   dependents:
     needs: [prepare, core]
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 75
     environment: npm-publish
     permissions:
       contents: read
@@ -210,7 +210,7 @@ jobs:
       - name: Wait until forge-sql-orm is available on npm
         run: |
           for i in $(seq 1 60); do
-            if npm view "forge-sql-orm@$VERSION" version > /dev/null 2>&1; then
+            if npm view "forge-sql-orm@$VERSION" version --prefer-online > /dev/null 2>&1; then
               echo "forge-sql-orm@$VERSION is available"
               exit 0
             fi
@@ -220,17 +220,35 @@ jobs:
           echo "::error::forge-sql-orm@$VERSION did not appear on npm within 30 minutes"
           exit 1
 
-      # The packed package.json depends on the released core, not on the previous version.
-      - name: Point the package at the released core and install
+      # 1. Install everything exactly as locked in package-lock.json.
+      - name: Install locked dependencies
+        working-directory: ${{ matrix.package }}
+        run: npm ci --ignore-scripts
+
+      # 2. Move only forge-sql-orm to the release being published (it cannot be in the lockfile
+      #    earlier because it did not exist on npm). The packed package.json then depends on
+      #    the released core, not on the previous version.
+      - name: Point the package at the released core
         working-directory: ${{ matrix.package }}
         run: |
           npm pkg set "dependencies.forge-sql-orm=^$VERSION"
-          for i in 1 2 3 4 5; do
-            npm install --ignore-scripts && break
-            if [ "$i" = 5 ]; then exit 1; fi
-            echo "npm install failed (registry propagation?), retrying in 30s..."
+          # The registry metadata can appear minutes before the tarball is installable, and a
+          # cached "not found" can linger: always ask the registry again and retry for ~15 min.
+          for i in $(seq 1 30); do
+            npm update forge-sql-orm --ignore-scripts --prefer-online && break
+            if [ "$i" = 30 ]; then
+              echo "::error::forge-sql-orm@$VERSION could not be installed from npm"
+              exit 1
+            fi
+            echo "npm update failed (registry propagation?), retrying in 30s ($i/30)..."
             sleep 30
           done
+          installed="$(node -p "require('./node_modules/forge-sql-orm/package.json').version")"
+          if [ "$installed" != "$VERSION" ]; then
+            echo "::error::Installed forge-sql-orm@$installed, expected $VERSION"
+            exit 1
+          fi
+          echo "Using forge-sql-orm@$installed"
 
       - name: Build and test
         working-directory: ${{ matrix.package }}
