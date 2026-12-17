@@ -8,6 +8,16 @@ preserved verbatim. The project follows [Semantic Versioning](https://semver.org
 
 ## [2.2.9] - NEXRELEASE
 
+🧹 Examples
+
+- Renamed the committed `.env` files with local database settings (`FORGE_SQL_ORM_*`) in the `examples/` projects to `.env.example`, so credential-like files are no longer tracked as live `.env` files. Copy it with `cp .env.example .env` (the `.env` file is git-ignored); every example README now documents this step. Frontend `.env` build settings are unchanged. No runtime or published-package changes.
+- Updated `SECURITY.md`: vulnerabilities in third-party dependencies (such as `drizzle-orm` and `@forge/sql`) are out of scope and should be reported to their maintainers.
+- `SECURITY.md` now states that reporters of confirmed vulnerabilities are credited (with their consent) in release notes, the CHANGELOG and the GitHub Security Advisory.
+
+🔧 Changes
+
+- `@forge/events` is now an optional **peer** dependency (`peerDependenciesMeta.optional`) instead of an `optionalDependency`, and it is loaded lazily (`import("@forge/events")`) only when `asyncQueueName` is used. Previously it was installed with the package but imported at module load, so it behaved as a regular dependency. Projects that use async query-degradation analysis (`asyncQueueName`, `printDegradationQueriesConsumer`) must now install `@forge/events` themselves (`npm install @forge/events -S`); if it cannot be loaded, the analysis falls back to synchronous execution with a warning. Other users no longer get it installed.
+
 📦 Dependency Updates
 
 Updated npm dependencies to their latest versions to improve compatibility, security, and overall maintenance stability.

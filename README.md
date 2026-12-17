@@ -1946,6 +1946,8 @@ Forge-SQL-ORM supports asynchronous processing of query degradation analysis, al
 - **Queue-Based Processing**: Uses Forge's event queue system for reliable processing
 - **Configurable Timeout**: Customizable timeout for event queuing (default: 1200ms)
 
+> **Requires `@forge/events`**: it is an _optional_ peer dependency, loaded only when `asyncQueueName` is used. Install it with `npm install @forge/events -S`. If it is missing, the analysis falls back to synchronous execution with a warning.
+
 #### Basic Setup
 
 **1. Configure consumer in `manifest.yml`:**
