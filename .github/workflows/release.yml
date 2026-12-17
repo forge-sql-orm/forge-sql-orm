@@ -172,8 +172,14 @@ jobs:
           registry-url: https://registry.npmjs.org
       - run: npm ci --ignore-scripts
       - run: npm run build
-      - name: Pack, generate SBOMs and publish with provenance
-        run: scripts/ci/release-package.sh . release-assets
+      - name: Pack and generate SBOMs
+        id: pack
+        run: scripts/ci/pack-package.sh . release-assets
+      - name: Publish to npm with provenance
+        if: ${{ steps.pack.outputs.publish == 'true' }}
+        env:
+          TARBALL: ${{ steps.pack.outputs.tarball }}
+        run: npm publish "$TARBALL" --provenance --access public --tag "$NPM_TAG"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-core
@@ -257,8 +263,14 @@ jobs:
           npm run build
           npm run test
 
-      - name: Pack, generate SBOMs and publish with provenance
-        run: scripts/ci/release-package.sh "${{ matrix.package }}" release-assets
+      - name: Pack and generate SBOMs
+        id: pack
+        run: scripts/ci/pack-package.sh "${{ matrix.package }}" release-assets
+      - name: Publish to npm with provenance
+        if: ${{ steps.pack.outputs.publish == 'true' }}
+        env:
+          TARBALL: ${{ steps.pack.outputs.tarball }}
+        run: npm publish "$TARBALL" --provenance --access public --tag "$NPM_TAG"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

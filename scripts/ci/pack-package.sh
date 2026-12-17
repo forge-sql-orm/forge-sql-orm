@@ -2,15 +2,17 @@
 # SPDX-FileCopyrightText: 2025 Vasyl Zakharchenko
 # SPDX-License-Identifier: MIT
 #
-# Packs one workspace package, generates its SBOMs and publishes the packed tarball to npmjs.com
-# with provenance (Sigstore, via GitHub OIDC "trusted publishing", no long-lived npm token).
+# Packs one workspace package and generates its SBOMs. It does NOT publish: the release workflow
+# publishes the packed tarball in a separate `npm publish --provenance` step.
 #
-# Usage: scripts/ci/release-package.sh <package-dir> <output-dir>
+# Usage: scripts/ci/pack-package.sh <package-dir> <output-dir>
 #
 # Environment:
 #   VERSION   expected version (must match the package.json of <package-dir>)
-#   NPM_TAG   npm dist-tag to publish under (default: latest)
-#   DRY_RUN   when "true", packs and generates SBOMs but does not publish
+#
+# Outputs (written to $GITHUB_OUTPUT when it is set):
+#   tarball   absolute path of the tarball to attach to the release (and to publish)
+#   publish   "true" when the version is not on npm yet, "false" when it already is
 #
 # The script is idempotent: if the version is already on the registry (workflow re-run), the
 # published tarball is downloaded instead, so the release assets always match what users install.
@@ -25,8 +27,6 @@ package_dir="$1"
 mkdir -p "$2"
 out_dir="$(cd "$2" && pwd)"
 : "${VERSION:?VERSION is required}"
-npm_tag="${NPM_TAG:-latest}"
-dry_run="${DRY_RUN:-false}"
 
 cd "$package_dir"
 
@@ -43,20 +43,19 @@ base="${name}-${version}"
 npm sbom --sbom-format spdx --omit dev > "$out_dir/${base}.spdx.json"
 npm sbom --sbom-format cyclonedx --omit dev > "$out_dir/${base}.cdx.json"
 
-if [ "$dry_run" != "true" ] && npm view "${name}@${version}" version > /dev/null 2>&1; then
+publish=true
+if npm view "${name}@${version}" version --prefer-online > /dev/null 2>&1; then
+  publish=false
   echo "${name}@${version} is already published, downloading the published tarball"
   tarball="$(npm pack "${name}@${version}" --pack-destination "$out_dir" --silent | tail -n 1)"
-  echo "Done: $out_dir/$tarball"
-  exit 0
+else
+  tarball="$(npm pack --pack-destination "$out_dir" --silent | tail -n 1)"
 fi
 
-tarball="$(npm pack --pack-destination "$out_dir" --silent | tail -n 1)"
-
-if [ "$dry_run" = "true" ]; then
-  echo "DRY_RUN: would publish $out_dir/$tarball with tag $npm_tag"
-  exit 0
+echo "Tarball: $out_dir/$tarball (publish: $publish)"
+if [ -n "${GITHUB_OUTPUT:-}" ]; then
+  {
+    echo "tarball=$out_dir/$tarball"
+    echo "publish=$publish"
+  } >> "$GITHUB_OUTPUT"
 fi
-
-# Publish the exact tarball that is attached to the GitHub release.
-npm publish "$out_dir/$tarball" --provenance --access public --tag "$npm_tag"
-echo "Published ${name}@${version} (tag: $npm_tag)"
