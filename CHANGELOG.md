@@ -6,17 +6,22 @@ preserved verbatim. The project follows [Semantic Versioning](https://semver.org
 
 > See also: [GitHub Releases](https://github.com/forge-sql-orm/forge-sql-orm/releases).
 
-## [2.2.9] - NEXRELEASE
+## [2.2.9] - NEXT_RELEASE
 
-🧹 Examples
+🔒 Security
 
-- Renamed the committed `.env` files with local database settings (`FORGE_SQL_ORM_*`) in the `examples/` projects to `.env.example`, so credential-like files are no longer tracked as live `.env` files. Copy it with `cp .env.example .env` (the `.env` file is git-ignored); every example README now documents this step. Frontend `.env` build settings are unchanged. No runtime or published-package changes.
-- Updated `SECURITY.md`: vulnerabilities in third-party dependencies (such as `drizzle-orm` and `@forge/sql`) are out of scope and should be reported to their maintainers.
-- `SECURITY.md` now states that reporters of confirmed vulnerabilities are credited (with their consent) in release notes, the CHANGELOG and the GitHub Security Advisory.
+- `SECURITY.md`: vulnerabilities in third-party dependencies (such as `drizzle-orm` and `@forge/sql`) are out of scope; please report them to their maintainers.
+- `SECURITY.md`: reporters of confirmed vulnerabilities are now credited (with their consent) in release notes, the CHANGELOG and the GitHub Security Advisory.
+- `SECURITY.md`: added GitHub private vulnerability reporting as the preferred way to report a vulnerability (email remains available).
 
 🔧 Changes
 
 - `@forge/events` is now an optional **peer** dependency (`peerDependenciesMeta.optional`) instead of an `optionalDependency`, and it is loaded lazily (`import("@forge/events")`) only when `asyncQueueName` is used. Previously it was installed with the package but imported at module load, so it behaved as a regular dependency. Projects that use async query-degradation analysis (`asyncQueueName`, `printDegradationQueriesConsumer`) must now install `@forge/events` themselves (`npm install @forge/events -S`); if it cannot be loaded, the analysis falls back to synchronous execution with a warning. Other users no longer get it installed.
+- Removed the unused `ts-node` dev dependency (with its `tsconfig.json` section), the dead `generate:models` script (its `scripts/generate-models.ts` no longer exists) and the obsolete husky v4 `husky.hooks` block in `package.json` (husky 9 uses `.husky/pre-commit`). No runtime or published-package changes.
+
+🧹 Examples
+
+- Renamed the committed `.env` files with local database settings (`FORGE_SQL_ORM_*`) in the `examples/` projects to `.env.example`, so credential-like files are no longer tracked as live `.env` files. Copy it with `cp .env.example .env` (the `.env` file is git-ignored); every example README now documents this step. Frontend `.env` build settings are unchanged. No runtime or published-package changes.
 
 📦 Dependency Updates
 
