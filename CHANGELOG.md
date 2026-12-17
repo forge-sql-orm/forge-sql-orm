@@ -10,12 +10,10 @@ preserved verbatim. The project follows [Semantic Versioning](https://semver.org
 
 🔒 Security
 
-- `SECURITY.md`: vulnerabilities in third-party dependencies (such as `drizzle-orm` and `@forge/sql`) are out of scope; please report them to their maintainers.
-- `SECURITY.md`: reporters of confirmed vulnerabilities are now credited (with their consent) in release notes, the CHANGELOG and the GitHub Security Advisory.
-- `SECURITY.md`: added GitHub private vulnerability reporting as the preferred way to report a vulnerability (email remains available).
-- `SECURITY.md`: softened the 48-hour acknowledgement promise to a best-effort target, since the project has a single maintainer.
-- `SECURITY.md`: misuse of raw / trusted-input APIs (`executeRawSQL`, `sql.raw`, documented trusted SQL fragments) with untrusted input is out of scope; bugs in the library's own handling of parameterized values remain in scope.
-- `SECURITY.md`: documented that Forge KVS does not evict expired cache entries immediately (every cache read checks expiry; real eviction follows the Forge KVS documentation), and that this platform behavior is out of scope.
+- Reworked `SECURITY.md`:
+  - **Scope** is now explicit. Out of scope: vulnerabilities in third-party dependencies (such as `drizzle-orm` and `@forge/sql`; report them to their maintainers), misuse of raw / trusted-input APIs with untrusted input (`executeRawSQL`, `sql.raw`, documented trusted SQL fragments), Forge KVS platform behavior (expired cache entries are not evicted immediately: every cache read checks expiry, real eviction follows the Forge KVS documentation), and the demo applications in `examples/`. Bugs in the library's own handling of parameterized values remain in scope.
+  - **Reporting:** GitHub private vulnerability reporting is now the preferred channel (email remains available), and the report guidance asks for a proof of concept and a suggested fix, which are strongly appreciated and speed up the resolution.
+  - **Pledge:** the 48-hour acknowledgement is a best-effort target, since the project has a single maintainer, and reporters of confirmed vulnerabilities are credited (with their consent) in release notes, the CHANGELOG and the GitHub Security Advisory.
 
 🔧 Changes
 
