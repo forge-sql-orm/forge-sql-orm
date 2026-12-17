@@ -299,7 +299,7 @@ jobs:
           \`\`\`
           EOF
           else
-            awk -v v="$VERSION" '$0 ~ "^## \\[" v "\\]" {f=1; next} /^## \[/ {f=0} f' CHANGELOG.md > release-notes.md
+            awk -v h="## [$VERSION] - " 'index($0, h) == 1 {f=1; next} /^## \[/ {f=0} f' CHANGELOG.md > release-notes.md
             if [ ! -s release-notes.md ]; then
               echo "::error::No CHANGELOG.md section found for $VERSION"
               exit 1

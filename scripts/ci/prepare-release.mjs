@@ -37,12 +37,14 @@ if (prerelease) {
 const path = "CHANGELOG.md";
 const changelog = readFileSync(path, "utf8");
 const baseVersion = `${major}.${minor}.${patch}`;
-const escaped = baseVersion.replaceAll(".", "\\.");
-const heading = new RegExp(`^## \\[${escaped}\\] - (.*)$`, "m");
-const found = heading.exec(changelog);
-if (!found) {
+// Plain string matching on purpose (no RegExp built from the command-line argument).
+const headingPrefix = `## [${baseVersion}] - `;
+const lines = changelog.split("\n");
+const headingIndex = lines.findIndex((line) => line.startsWith(headingPrefix));
+if (headingIndex === -1) {
   throw new Error(`CHANGELOG.md has no "## [${baseVersion}] - ..." section`);
 }
+const found = [lines[headingIndex], lines[headingIndex].slice(headingPrefix.length)];
 
 if (!/^NEXT_?RELEASE$/.test(found[1].trim())) {
   throw new Error(
@@ -66,7 +68,8 @@ Updated npm dependencies to their latest versions to improve compatibility, secu
 
 `;
 
-const updated = changelog.replace(heading, `${nextSection}## [${baseVersion}] - ${date}`);
+lines[headingIndex] = `${nextSection}${headingPrefix}${date}`;
+const updated = lines.join("\n");
 writeFileSync(path, updated);
 console.log(
   `CHANGELOG.md: released ${baseVersion} on ${date}, added ${nextVersion} - NEXT_RELEASE`,
