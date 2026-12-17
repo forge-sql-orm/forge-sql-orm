@@ -13,6 +13,9 @@ preserved verbatim. The project follows [Semantic Versioning](https://semver.org
 - `SECURITY.md`: vulnerabilities in third-party dependencies (such as `drizzle-orm` and `@forge/sql`) are out of scope; please report them to their maintainers.
 - `SECURITY.md`: reporters of confirmed vulnerabilities are now credited (with their consent) in release notes, the CHANGELOG and the GitHub Security Advisory.
 - `SECURITY.md`: added GitHub private vulnerability reporting as the preferred way to report a vulnerability (email remains available).
+- `SECURITY.md`: softened the 48-hour acknowledgement promise to a best-effort target, since the project has a single maintainer.
+- `SECURITY.md`: misuse of raw / trusted-input APIs (`executeRawSQL`, `sql.raw`, documented trusted SQL fragments) with untrusted input is out of scope; bugs in the library's own handling of parameterized values remain in scope.
+- `SECURITY.md`: documented that Forge KVS does not evict expired cache entries immediately (every cache read checks expiry; real eviction follows the Forge KVS documentation), and that this platform behavior is out of scope.
 
 🔧 Changes
 
