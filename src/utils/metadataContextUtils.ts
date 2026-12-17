@@ -32,6 +32,44 @@ async function loadForgeEvents(
   }
 }
 
+/**
+ * Tries to push the query analysis payload to the Forge async queue.
+ * Returns `true` when the event was queued; `false` when the caller must fall back to
+ * synchronous execution (`@forge/events` is missing, the push failed or timed out).
+ */
+async function tryQueueAsync(queueName: string, param: AsyncEventPrintQuery): Promise<boolean> {
+  const forgeEvents = await loadForgeEvents(queueName);
+  if (!forgeEvents) {
+    return false;
+  }
+  try {
+    const queue = new forgeEvents.Queue({ key: queueName });
+    const eventInfo = await withTimeout<PushResult>(
+      queue.push({
+        body: param,
+        concurrency: {
+          key: "orm_" + queueName,
+          limit: 2,
+        },
+      }),
+      `Event was not sent within ${TIMEOUT_ASYNC_EVENT_SENT}ms`,
+      TIMEOUT_ASYNC_EVENT_SENT,
+    );
+    // eslint-disable-next-line no-console
+    console.warn(
+      `[Performance Analysis] Query degradation event queued for async processing | Job ID: ${eventInfo.jobId} | Total DB time: ${param.totalDbExecutionTime}ms | Queries: ${param.statistics.length} | Look for consumer log with jobId: ${eventInfo.jobId}`,
+    );
+    return true;
+  } catch (e) {
+    // eslint-disable-next-line no-console
+    console.warn(
+      "Async printing failed — falling back to synchronous execution: " + getErrorMessage(e),
+      e,
+    );
+    return false;
+  }
+}
+
 export type Statistic = { query: string; params: unknown[]; metadata: ForgeSQLMetadata };
 
 export type QueryPlanMode = "TopSlowest" | "SummaryTable";
@@ -333,35 +371,8 @@ export function saveMetaDataToContext(
       beginTime: context.beginTime,
       options,
     };
-    if (options.asyncQueueName) {
-      const forgeEvents = await loadForgeEvents(options.asyncQueueName);
-      if (forgeEvents) {
-        try {
-          const queue = new forgeEvents.Queue({ key: options.asyncQueueName });
-          const eventInfo = await withTimeout<PushResult>(
-            queue.push({
-              body: param,
-              concurrency: {
-                key: "orm_" + options.asyncQueueName,
-                limit: 2,
-              },
-            }),
-            `Event was not sent within ${TIMEOUT_ASYNC_EVENT_SENT}ms`,
-            TIMEOUT_ASYNC_EVENT_SENT,
-          );
-          // eslint-disable-next-line no-console
-          console.warn(
-            `[Performance Analysis] Query degradation event queued for async processing | Job ID: ${eventInfo.jobId} | Total DB time: ${context.totalDbExecutionTime}ms | Queries: ${context.statistics.length} | Look for consumer log with jobId: ${eventInfo.jobId}`,
-          );
-          return;
-        } catch (e) {
-          // eslint-disable-next-line no-console
-          console.warn(
-            "Async printing failed — falling back to synchronous execution: " + getErrorMessage(e),
-            e,
-          );
-        }
-      }
+    if (options.asyncQueueName && (await tryQueueAsync(options.asyncQueueName, param))) {
+      return;
     }
     await printDegradationQueries(context.forgeSQLORM, param);
   };
