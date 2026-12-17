@@ -6,7 +6,8 @@
 # publishes forge-sql-orm, forge-sql-orm-cli and forge-sql-orm-extra to npmjs.com with provenance,
 # signs the tarballs / SBOMs and creates the GitHub release (tag = version, notes from CHANGELOG.md)
 # with them attached. Finally it opens a pull request that merges the version bump into master
-# (auto-merge once the required checks pass).
+# (auto-merge once the required checks pass) and, after the PR is merged and the packages are
+# visible on npm, starts "Dependency autoupdate" (the equivalent of running ./autoupdate.sh by hand).
 #
 # Pre-releases (e.g. 2.2.10-rc.1) are published to the `next` dist-tag, do not touch CHANGELOG.md,
 # get a short "release candidate of X.Y.Z" GitHub release note and do not open a pull request.
@@ -335,7 +336,7 @@ jobs:
   finalize:
     needs: [prepare, github-release]
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 150
     permissions:
       contents: read
     env:
@@ -345,12 +346,68 @@ jobs:
       PRERELEASE: ${{ inputs.prerelease }}
     steps:
       - name: Open the pull request and enable auto-merge
+        id: pr
         if: ${{ inputs.prerelease != true }}
         run: |
-          gh pr create --base master --head "release/$VERSION" \
+          pr_url="$(gh pr create --base master --head "release/$VERSION" \
             --title "chore(release): $VERSION" \
-            --body "Version bump and CHANGELOG update for release $VERSION. Published by the Release workflow run ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}."
-          gh pr merge "release/$VERSION" --auto --merge
+            --body "Version bump and CHANGELOG update for release $VERSION. Published by the Release workflow run ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}.")"
+          echo "url=$pr_url" >> "$GITHUB_OUTPUT"
+          gh pr merge "$pr_url" --auto --merge
+
+      # Same as running ./autoupdate.sh by hand after a release: once the version bump is on master
+      # and all three packages are visible on npm, start "Dependency autoupdate" so lockfiles and
+      # examples pick up the released versions. Best effort: never fails the release.
+      - name: Wait for the version bump to be merged into master
+        id: merged
+        if: ${{ inputs.prerelease != true }}
+        continue-on-error: true
+        env:
+          PR_URL: ${{ steps.pr.outputs.url }}
+        run: |
+          for i in $(seq 1 90); do
+            state="$(gh pr view "$PR_URL" --json state --jq .state)"
+            if [ "$state" = "MERGED" ]; then
+              echo "Release pull request is merged"
+              exit 0
+            fi
+            echo "Release pull request is $state, waiting ($i/90)..."
+            sleep 60
+          done
+          echo "::warning::The release pull request was not merged within 90 minutes; run 'Dependency autoupdate' manually after it is merged"
+          exit 1
+
+      - name: Wait for all packages to be visible on npm
+        id: npm_visible
+        if: ${{ steps.merged.outcome == 'success' }}
+        continue-on-error: true
+        run: |
+          for i in $(seq 1 60); do
+            missing=""
+            for pkg in forge-sql-orm forge-sql-orm-cli forge-sql-orm-extra; do
+              if ! npm view "$pkg@$VERSION" version --prefer-online > /dev/null 2>&1; then
+                missing="$missing $pkg"
+              fi
+            done
+            if [ -z "$missing" ]; then
+              echo "All packages are visible on npm"
+              exit 0
+            fi
+            echo "Waiting for:$missing ($i/60)"
+            sleep 30
+          done
+          echo "::warning::Packages are not visible on npm yet; run 'Dependency autoupdate' manually later"
+          exit 1
+
+      - name: Start Dependency autoupdate
+        if: ${{ steps.npm_visible.outcome == 'success' }}
+        continue-on-error: true
+        run: |
+          if ! gh workflow run autoupdate.yml --ref master; then
+            echo "::warning::Could not start 'Dependency autoupdate' (does AUTOUPDATE_PAT have Actions: write?); run it manually"
+            exit 1
+          fi
+          echo "Started Dependency autoupdate"
 
       - name: Delete the release branch of a pre-release
         if: ${{ inputs.prerelease == true }}

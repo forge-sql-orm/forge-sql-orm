@@ -48,7 +48,7 @@ gh workflow run release.yml --ref master -f version=X.Y.Z-rc.1 -f prerelease=tru
 | `core`           | publishes `forge-sql-orm`                                                                                                                                                                                                                                                            |
 | `dependents`     | waits until core is visible on npm, points `forge-sql-orm-cli` / `forge-sql-orm-extra` at the released core, then builds, tests and publishes both                                                                                                                                   |
 | `github-release` | creates `SHA256SUMS.txt`, signs everything with Sigstore, creates the GitHub release (tag `X.Y.Z`, notes taken from `CHANGELOG.md`) and attaches the assets                                                                                                                          |
-| `finalize`       | opens a pull request `release/X.Y.Z` → `master` with the version bump and enables auto-merge (it merges when the required checks pass)                                                                                                                                               |
+| `finalize`       | opens a pull request `release/X.Y.Z` → `master` with the version bump and enables auto-merge; once it is merged and all three packages are visible on npm, starts `Dependency autoupdate` (replaces running `./autoupdate.sh` by hand)                                               |
 
 It takes about 10–15 minutes (the `dependents` job polls npm until core is visible).
 
@@ -81,4 +81,4 @@ npm view forge-sql-orm-extra version
 ## Related workflows
 
 - `Weekly GitHub Packages` publishes snapshots of `master` to GitHub Packages. It is independent of releases.
-- `Dependency autoupdate` keeps dependencies current; after a release it refreshes the `forge-sql-orm-cli` / `forge-sql-orm-extra` lockfiles to the released core.
+- `Dependency autoupdate` keeps dependencies current; for stable releases the release workflow starts it automatically (best effort: if `AUTOUPDATE_PAT` may not run workflows or the PR is not merged within 90 minutes, a warning is logged and you start it manually). After a release it refreshes the `forge-sql-orm-cli` / `forge-sql-orm-extra` lockfiles to the released core.
