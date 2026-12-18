@@ -11,8 +11,8 @@
     "@forge/resolver": "2.0.2",
     "@forge/sql": "^4.0.13",
     "drizzle-orm": "^0.45.4",
-    "forge-sql-orm": "^2.2.8",
-    "forge-sql-orm-extra": "2.2.8",
+    "forge-sql-orm": "^2.2.9",
+    "forge-sql-orm-extra": "2.2.9",
     "react": "^18.2.0"
   },
   "scripts": {
@@ -27,7 +27,7 @@
   "devDependencies": {
     "@types/node": "^26.6.12",
     "knip": "^6.56.2",
-    "typescript": "^7.0.2"
+    "typescript": "^7.1.2"
   },
   "overrides": {
     "glob": "npm:glob@latest",

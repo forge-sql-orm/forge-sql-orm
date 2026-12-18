@@ -18,7 +18,7 @@
     "knip": "^6.56.2",
     "prettier": "^3.10.3",
     "prettier-plugin-pkg": "^0.22.1",
-    "typescript": "^7.0.2",
+    "typescript": "^7.1.2",
     "vite": "^8.4.4"
   },
   "scripts": {
@@ -27,7 +27,7 @@
     "build:deploy": "vite build && cd .. && ./deploy.sh ",
     "build:tunnel": "cd .. && forge tunnel",
     "start": "PORT=3099 vite serve",
-    "prettier": "prettier src vite.config.ts --write",
+    "prettier": "prettier src vite.config.mts --write",
     "knip": "knip"
   },
   "browserslist": {

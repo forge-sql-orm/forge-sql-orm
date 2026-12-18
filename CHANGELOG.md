@@ -12,6 +12,10 @@ preserved verbatim. The project follows [Semantic Versioning](https://semver.org
 
 - Release workflow: the `npm publish --provenance` command now runs as its own workflow step (the packing and SBOM generation moved to `scripts/ci/pack-package.sh`, which no longer publishes). Behavior is unchanged (same tarball, same provenance, still idempotent on re-runs); the explicit step lets OpenSSF Scorecard's Packaging check recognize the npm publishing workflow. No runtime or published-package changes.
 
+🧹 Examples
+
+- Renamed the example frontends' `vite.config.ts` to `vite.config.mts` (and updated their `prettier` scripts). The configs use ESM syntax (`import`, `import.meta.dirname`) but were loaded as CommonJS, which Vite 8 reports as unsupported by the upcoming `configLoader: 'native'` default; the `.mts` extension makes them proper ES modules without changing `"type"` in the example `package.json` files. No runtime or published-package changes.
+
 📦 Dependency Updates
 
 Updated npm dependencies to their latest versions to improve compatibility, security, and overall maintenance stability.

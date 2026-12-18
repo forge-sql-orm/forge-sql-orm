@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { describe, it, expect } from "vitest";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Query } from "drizzle-orm";
 import { hashKey } from "../../../src/utils/cacheUtils";
 
