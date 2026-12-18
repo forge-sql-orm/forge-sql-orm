@@ -6,7 +6,7 @@
   "dependencies": {
     "@forge/resolver": "2.0.2",
     "@forge/sql": "^4.0.13",
-    "forge-sql-orm": "2.2.8"
+    "forge-sql-orm": "2.2.9"
   },
   "scripts": {
     "models:create": "forge-sql-orm-cli generate:model --output src/entities",
@@ -20,7 +20,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
-    "forge-sql-orm-cli": "^2.2.8",
+    "forge-sql-orm-cli": "^2.2.9",
     "knip": "^6.56.2",
     "typescript": "^6.0.3"
   },
