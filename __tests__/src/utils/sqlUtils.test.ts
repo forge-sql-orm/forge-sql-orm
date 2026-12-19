@@ -1013,6 +1013,19 @@ describe("transformValue", () => {
       expect(consoleLogSpy).toHaveBeenCalledWith("testFunction triggered in STAGING");
     });
 
+    it("should block (not throw) when the Forge runtime is not available", () => {
+      mockGetAppContext.mockImplementation(() => {
+        throw new Error("Forge runtime not found.");
+      });
+
+      const result = checkProductionEnvironment("testFunction");
+
+      expect(result?.statusCode).toBe(500);
+      expect(result?.body).toBe(
+        "testFunction is allowed only in DEVELOPMENT and STAGING environments (current: unknown)",
+      );
+    });
+
     it("should block unknown environment types", () => {
       mockGetAppContext.mockReturnValue({ environmentType: "TESTING" });
 

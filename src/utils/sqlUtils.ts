@@ -1046,7 +1046,8 @@ const ALLOWED_DEV_ENVIRONMENTS = ["DEVELOPMENT", "STAGING"];
  *
  * Uses an allowlist: the operation is permitted only when the environment type is
  * exactly `DEVELOPMENT` or `STAGING`. Everything else is rejected, including
- * `PRODUCTION`, unknown environment types, and a missing app context (fail closed).
+ * `PRODUCTION`, unknown environment types, and a missing or unreadable app context, for example
+ * when the Forge runtime is not available (fail closed).
  *
  * The function name is kept for backward compatibility.
  *
@@ -1054,7 +1055,13 @@ const ALLOWED_DEV_ENVIRONMENTS = ["DEVELOPMENT", "STAGING"];
  * @returns {TriggerResponse<string> | null} Returns error response if the environment is not allowed, null otherwise
  */
 export function checkProductionEnvironment(functionName: string): TriggerResponse<string> | null {
-  const environmentType = getAppContext()?.environmentType;
+  let environmentType: string | undefined;
+  try {
+    environmentType = getAppContext()?.environmentType;
+  } catch {
+    // getAppContext() throws when the Forge runtime is not available: treat it as an unknown environment
+    environmentType = undefined;
+  }
   if (!environmentType || !ALLOWED_DEV_ENVIRONMENTS.includes(environmentType)) {
     const message = `${functionName} is allowed only in ${ALLOWED_DEV_ENVIRONMENTS.join(" and ")} environments (current: ${environmentType ?? "unknown"})`;
     // eslint-disable-next-line no-console
