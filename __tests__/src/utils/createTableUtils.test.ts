@@ -79,6 +79,29 @@ describe("createTableUtils", () => {
       ).toBe("`c` text NOT NULL DEFAULT (lower(`x`))");
     });
 
+    it("should keep CURRENT_TIMESTAMP as an expression even without DEFAULT_GENERATED", () => {
+      expect(
+        buildColumnDefinition(
+          column({ columnType: "timestamp", columnDefault: "CURRENT_TIMESTAMP", extra: "" }),
+        ),
+      ).toBe("`c` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP");
+      expect(
+        buildColumnDefinition(
+          column({ columnType: "datetime(3)", columnDefault: "CURRENT_TIMESTAMP(3)", extra: "" }),
+        ),
+      ).toBe("`c` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)");
+    });
+
+    it("should keep the bit literal default of a BIT column", () => {
+      expect(buildColumnDefinition(column({ columnType: "bit(1)", columnDefault: "b'1'" }))).toBe(
+        "`c` bit(1) NOT NULL DEFAULT b'1'",
+      );
+      // a plain string default of another type is still quoted
+      expect(
+        buildColumnDefinition(column({ columnType: "varchar(10)", columnDefault: "b'1'" })),
+      ).toBe("`c` varchar(10) NOT NULL DEFAULT 'b''1'''");
+    });
+
     it("should keep a UUID default of a varchar(36) column", () => {
       expect(
         buildColumnDefinition(
@@ -214,6 +237,25 @@ describe("createTableUtils", () => {
       );
       expect(statement).toContain("KEY `idx` (`a`,`b`(20))");
       expect(statement).not.toContain("expr");
+    });
+
+    it("should skip a whole index that contains an expression member", () => {
+      const index = (indexName: string, seqInIndex: number, columnName: string | null) => ({
+        tableName: "t",
+        indexName,
+        nonUnique: indexName === "uq_expr" ? 0 : 1,
+        seqInIndex,
+        columnName,
+        subPart: null,
+      });
+      const statement = buildCreateTableStatement(
+        "t",
+        [column({ columnName: "a", position: 1 }), column({ columnName: "b", position: 2 })],
+        [index("uq_expr", 1, "a"), index("uq_expr", 2, null), index("idx_b", 1, "b")],
+        [],
+      );
+      expect(statement).not.toContain("uq_expr");
+      expect(statement).toContain("KEY `idx_b` (`b`)");
     });
 
     it("should build composite foreign keys with referential rules", () => {

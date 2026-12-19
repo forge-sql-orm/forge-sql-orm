@@ -74,17 +74,27 @@ function byNumber(a: number, b: number): number {
   return a - b;
 }
 
+const TEMPORAL_DEFAULT = /^(current_timestamp|now|localtime|localtimestamp)(\(\d*\))?$/i;
+const BIT_LITERAL = /^b'[01]+'$/i;
+
 function buildDefault(column: InformationSchemaColumn, extra: string): string | undefined {
-  if (column.columnDefault === null || column.columnDefault === undefined) {
+  const value = column.columnDefault;
+  if (value === null || value === undefined) {
     return column.isNullable === "YES" ? "DEFAULT NULL" : undefined;
   }
-  if (extra.includes("DEFAULT_GENERATED")) {
-    // expression default, for example CURRENT_TIMESTAMP or (uuid())
-    return /^current_timestamp/i.test(column.columnDefault)
-      ? `DEFAULT ${column.columnDefault}`
-      : `DEFAULT (${column.columnDefault})`;
+  // CURRENT_TIMESTAMP is an expression even if EXTRA does not say DEFAULT_GENERATED
+  if (TEMPORAL_DEFAULT.test(value)) {
+    return `DEFAULT ${value}`;
   }
-  return `DEFAULT ${quoteString(column.columnDefault)}`;
+  // bit literal of a BIT column, for example b'1'
+  if (/^bit/i.test(column.columnType) && BIT_LITERAL.test(value)) {
+    return `DEFAULT ${value}`;
+  }
+  if (extra.includes("DEFAULT_GENERATED")) {
+    // expression default, for example (uuid())
+    return `DEFAULT (${value})`;
+  }
+  return `DEFAULT ${quoteString(value)}`;
 }
 
 function isGenerated(extra: string): boolean {
@@ -146,9 +156,13 @@ export function buildColumnDefinition(column: InformationSchemaColumn): string {
 function groupIndexes(indexes: InformationSchemaIndex[]): Map<string, InformationSchemaIndex[]> {
   const groups = new Map<string, InformationSchemaIndex[]>();
   for (const index of indexes) {
-    // expression indexes (no column name) are not supported
-    if (index.columnName !== null && index.columnName !== undefined) {
-      groups.set(index.indexName, [...(groups.get(index.indexName) ?? []), index]);
+    groups.set(index.indexName, [...(groups.get(index.indexName) ?? []), index]);
+  }
+  // an index with an expression member (no column name) is not supported: skip the whole index,
+  // a partial definition would be stricter than the original
+  for (const [indexName, rows] of groups) {
+    if (rows.some((row) => row.columnName === null || row.columnName === undefined)) {
+      groups.delete(indexName);
     }
   }
   return groups;

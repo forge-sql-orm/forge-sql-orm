@@ -19,5 +19,10 @@ export default async (migrationRunner: MigrationRunner): Promise<MigrationRunner
       "v1_MIGRATION2",
       // classic AUTO_INCREMENT primary key
       "CREATE TABLE IF NOT EXISTS `tickets` ( `id` int NOT NULL AUTO_INCREMENT, `subject` varchar(200), PRIMARY KEY(`id`) )",
+    )
+    .enqueue(
+      "v1_MIGRATION3",
+      // DEFAULT CURRENT_TIMESTAMP, ON UPDATE and a BIT default: "Fetch schema" must keep them as expressions/literals
+      "CREATE TABLE IF NOT EXISTS `settings` ( `id` int NOT NULL AUTO_INCREMENT, `enabled` bit(1) NOT NULL DEFAULT b'1', `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP, `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, PRIMARY KEY(`id`) )",
     );
 };

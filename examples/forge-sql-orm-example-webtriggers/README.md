@@ -71,4 +71,4 @@ environments, HTTP 500 `{"status": "error"}` in `PRODUCTION`, with the guard mes
 - `src/index.ts`: handlers for the resolver and all web triggers (`clear-cache` needs the `cache` storage entity and the `storage:app` scope from `manifest.yml`)
 - `src/resolvers`: `getWebTriggers` returns the current environment and the trigger URLs
 - `src/frontend`: UI Kit page with the trigger URLs and the buttons (`router.open`)
-- `src/migration`, `src/entities`: three tables: `users` (`AUTO_RANDOM` primary key), `documents` (UUID key stored with `uuid_to_bin(uuid())`) and `tickets` (`AUTO_INCREMENT`), so there is something to fetch and drop
+- `src/migration`, `src/entities`: four tables: `users` (`AUTO_RANDOM` primary key), `documents` (UUID key stored with `uuid_to_bin(uuid())`), `tickets` (`AUTO_INCREMENT`) and `settings` (`DEFAULT CURRENT_TIMESTAMP`, `ON UPDATE` and a `bit(1) DEFAULT b'1'`), so there is something to fetch and drop
