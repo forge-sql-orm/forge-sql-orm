@@ -86,6 +86,27 @@ function buildDefault(column: InformationSchemaColumn, extra: string): string | 
   return `DEFAULT ${quoteString(column.columnDefault)}`;
 }
 
+function isGenerated(extra: string): boolean {
+  return extra.includes("VIRTUAL GENERATED") || extra.includes("STORED GENERATED");
+}
+
+function buildGeneratedClause(column: InformationSchemaColumn, extra: string): string | undefined {
+  if (!isGenerated(extra) || !column.generationExpression) {
+    return undefined;
+  }
+  const storage = extra.includes("STORED") ? "STORED" : "VIRTUAL";
+  return `GENERATED ALWAYS AS (${column.generationExpression}) ${storage}`;
+}
+
+function buildValueClauses(column: InformationSchemaColumn, extra: string): string[] {
+  const onUpdate = /ON UPDATE (\S+)/.exec(extra);
+  return [
+    buildDefault(column, extra),
+    extra.includes("AUTO_INCREMENT") ? "AUTO_INCREMENT" : undefined,
+    onUpdate ? `ON UPDATE ${onUpdate[1]}` : undefined,
+  ].filter((clause): clause is string => clause !== undefined);
+}
+
 /**
  * Builds the definition of a single column, for example
  * `` `name` varchar(200) NOT NULL DEFAULT 'x' ``.
@@ -94,67 +115,61 @@ export function buildColumnDefinition(column: InformationSchemaColumn): string {
   const extra = (column.extra ?? "").toUpperCase();
   const parts = [quoteIdentifier(column.columnName), column.columnType];
 
-  const generated = extra.includes("VIRTUAL GENERATED") || extra.includes("STORED GENERATED");
-  if (generated && column.generationExpression) {
-    parts.push(
-      `GENERATED ALWAYS AS (${column.generationExpression}) ${extra.includes("STORED") ? "STORED" : "VIRTUAL"}`,
-    );
+  const generatedClause = buildGeneratedClause(column, extra);
+  if (generatedClause) {
+    parts.push(generatedClause);
   }
-
   if (column.isNullable === "NO") {
     parts.push("NOT NULL");
   }
-
-  if (!generated) {
-    const defaultClause = buildDefault(column, extra);
-    if (defaultClause) {
-      parts.push(defaultClause);
-    }
-    if (extra.includes("AUTO_INCREMENT")) {
-      parts.push("AUTO_INCREMENT");
-    }
-    const onUpdate = /ON UPDATE (\S+)/.exec(extra);
-    if (onUpdate) {
-      parts.push(`ON UPDATE ${onUpdate[1]}`);
-    }
+  if (!isGenerated(extra)) {
+    parts.push(...buildValueClauses(column, extra));
   }
-
   if (column.columnComment) {
     parts.push(`COMMENT ${quoteString(column.columnComment)}`);
   }
   return parts.join(" ");
 }
 
-function buildIndexDefinitions(indexes: InformationSchemaIndex[]): string[] {
+function groupIndexes(indexes: InformationSchemaIndex[]): Map<string, InformationSchemaIndex[]> {
   const groups = new Map<string, InformationSchemaIndex[]>();
   for (const index of indexes) {
-    if (index.columnName === null || index.columnName === undefined) {
-      continue; // expression indexes are not supported
+    // expression indexes (no column name) are not supported
+    if (index.columnName !== null && index.columnName !== undefined) {
+      groups.set(index.indexName, [...(groups.get(index.indexName) ?? []), index]);
     }
-    groups.set(index.indexName, [...(groups.get(index.indexName) ?? []), index]);
   }
+  return groups;
+}
 
-  const definitions: { primary: boolean; definition: string }[] = [];
-  for (const [indexName, rows] of groups) {
-    const columns = [...rows]
-      .sort((a, b) => byNumber(a.seqInIndex, b.seqInIndex))
-      .map((row) => {
-        const subPart = row.subPart ? `(${Number(row.subPart)})` : "";
-        return `${quoteIdentifier(row.columnName as string)}${subPart}`;
-      })
-      .join(",");
-    if (indexName === "PRIMARY") {
-      definitions.push({ primary: true, definition: `PRIMARY KEY (${columns})` });
-    } else {
-      const unique = Number(rows[0].nonUnique) === 0 ? "UNIQUE KEY" : "KEY";
-      definitions.push({
-        primary: false,
-        definition: `${unique} ${quoteIdentifier(indexName)} (${columns})`,
-      });
-    }
+function buildIndexColumns(rows: InformationSchemaIndex[]): string {
+  return [...rows]
+    .sort((a, b) => byNumber(a.seqInIndex, b.seqInIndex))
+    .map((row) => {
+      const subPart = row.subPart ? `(${Number(row.subPart)})` : "";
+      return `${quoteIdentifier(row.columnName as string)}${subPart}`;
+    })
+    .join(",");
+}
+
+function buildIndexDefinition(indexName: string, rows: InformationSchemaIndex[]): string {
+  const columns = buildIndexColumns(rows);
+  if (indexName === "PRIMARY") {
+    return `PRIMARY KEY (${columns})`;
   }
+  const unique = Number(rows[0].nonUnique) === 0 ? "UNIQUE KEY" : "KEY";
+  return `${unique} ${quoteIdentifier(indexName)} (${columns})`;
+}
+
+function buildIndexDefinitions(indexes: InformationSchemaIndex[]): string[] {
+  const definitions = [...groupIndexes(indexes)].map(([indexName, rows]) => ({
+    primary: indexName === "PRIMARY",
+    definition: buildIndexDefinition(indexName, rows),
+  }));
   // primary key first, then the other indexes in the order they were returned
-  return definitions.sort((a, b) => Number(b.primary) - Number(a.primary)).map((d) => d.definition);
+  return [...definitions.filter((d) => d.primary), ...definitions.filter((d) => !d.primary)].map(
+    (d) => d.definition,
+  );
 }
 
 function buildForeignKeyDefinitions(foreignKeys: InformationSchemaForeignKey[]): string[] {
