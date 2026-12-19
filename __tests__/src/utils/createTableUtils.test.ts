@@ -92,6 +92,14 @@ describe("createTableUtils", () => {
       ).toBe("`c` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)");
     });
 
+    it("should keep CURRENT_TIMESTAMP quoted in a string column", () => {
+      expect(
+        buildColumnDefinition(
+          column({ columnType: "varchar(32)", columnDefault: "CURRENT_TIMESTAMP", extra: "" }),
+        ),
+      ).toBe("`c` varchar(32) NOT NULL DEFAULT 'CURRENT_TIMESTAMP'");
+    });
+
     it("should keep the bit literal default of a BIT column", () => {
       expect(buildColumnDefinition(column({ columnType: "bit(1)", columnDefault: "b'1'" }))).toBe(
         "`c` bit(1) NOT NULL DEFAULT b'1'",

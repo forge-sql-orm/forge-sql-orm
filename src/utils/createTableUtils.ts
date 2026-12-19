@@ -74,20 +74,29 @@ function byNumber(a: number, b: number): number {
   return a - b;
 }
 
+const TEMPORAL_TYPE = /^(timestamp|datetime|date|time)\b/i;
 const TEMPORAL_DEFAULT = /^(current_timestamp|now|localtime|localtimestamp)(\(\d*\))?$/i;
+const BIT_TYPE = /^bit\b/i;
 const BIT_LITERAL = /^b'[01]+'$/i;
+
+/**
+ * Defaults that are written without quotes even if `EXTRA` does not say DEFAULT_GENERATED:
+ * `CURRENT_TIMESTAMP` of a temporal column and the bit literal (`b'1'`) of a BIT column.
+ * The same text in a string column is a plain string and stays quoted.
+ */
+function isUnquotedDefault(columnType: string, value: string): boolean {
+  if (TEMPORAL_TYPE.test(columnType)) {
+    return TEMPORAL_DEFAULT.test(value);
+  }
+  return BIT_TYPE.test(columnType) && BIT_LITERAL.test(value);
+}
 
 function buildDefault(column: InformationSchemaColumn, extra: string): string | undefined {
   const value = column.columnDefault;
   if (value === null || value === undefined) {
     return column.isNullable === "YES" ? "DEFAULT NULL" : undefined;
   }
-  // CURRENT_TIMESTAMP is an expression even if EXTRA does not say DEFAULT_GENERATED
-  if (TEMPORAL_DEFAULT.test(value)) {
-    return `DEFAULT ${value}`;
-  }
-  // bit literal of a BIT column, for example b'1'
-  if (/^bit/i.test(column.columnType) && BIT_LITERAL.test(value)) {
+  if (isUnquotedDefault(column.columnType, value)) {
     return `DEFAULT ${value}`;
   }
   if (extra.includes("DEFAULT_GENERATED")) {
