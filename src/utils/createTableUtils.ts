@@ -405,7 +405,7 @@ async function fetchAutoRandom(db: Db, tables: string[]): Promise<Map<string, st
 }
 
 /**
- * Marks the single primary key column of AUTO_RANDOM tables with the AUTO_RANDOM settings of
+ * Marks the first primary key column of AUTO_RANDOM tables with the AUTO_RANDOM settings of
  * the table, so the column keeps them even if `EXTRA` does not report them.
  */
 function applyAutoRandom(
@@ -422,6 +422,7 @@ function applyAutoRandom(
       (index) =>
         index.tableName === column.tableName &&
         index.indexName === "PRIMARY" &&
+        index.seqInIndex === 1 &&
         index.columnName === column.columnName,
     );
     return clause && isPrimaryKey

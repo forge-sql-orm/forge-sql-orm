@@ -381,6 +381,25 @@ describe("createTableUtils", () => {
       expect(statements[2]).toContain("`id` bigint(20) NOT NULL,");
     });
 
+    it("should apply AUTO_RANDOM only to the first column of a composite primary key", async () => {
+      mockDriver({
+        columns: [
+          ["t", "id", 1, "bigint(20)", "NO", null, "", null, ""],
+          ["t", "tenant", 2, "varchar(20)", "NO", null, "", null, ""],
+        ],
+        indexes: [
+          ["t", "PRIMARY", 0, 1, "id", null],
+          ["t", "PRIMARY", 0, 2, "tenant", null],
+        ],
+        tables: [["t", "PK_AUTO_RANDOM_BITS=5"]],
+      });
+
+      const [statement] = await generateCreateTableStatements(["t"]);
+
+      expect(statement).toContain("`id` bigint(20) NOT NULL AUTO_RANDOM(5),");
+      expect(statement).toContain("`tenant` varchar(20) NOT NULL,");
+    });
+
     it("should still build the statements when TIDB_ROW_ID_SHARDING_INFO cannot be read", async () => {
       vi.spyOn(console, "warn").mockImplementation(() => {});
       vi.mocked(forgeDriver).mockImplementation((async (query: string) => {
