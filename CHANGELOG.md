@@ -10,7 +10,7 @@ preserved verbatim. The project follows [Semantic Versioning](https://semver.org
 
 🔒 Security
 
-- Development-only web triggers (`fetchSchemaWebTrigger`, `dropSchemaMigrations`, `dropTableSchemaMigrations`) now use an **allowlist** environment guard. They run only when the Forge environment type is exactly `DEVELOPMENT` or `STAGING`; `PRODUCTION`, any other/unknown environment type and a missing app context are rejected with HTTP 500 (fail closed). Previously only `PRODUCTION` was blocked, so an unknown environment type or an unavailable app context let these triggers run.
+- The environment check of the development-only web triggers (`fetchSchemaWebTrigger`, `dropSchemaMigrations`, `dropTableSchemaMigrations`) is stricter: they now work only in the `DEVELOPMENT` and `STAGING` environments. Before, only `PRODUCTION` was blocked. In any other environment, or if the environment is unknown, they return HTTP 500. Do not rely on this check in production: use the drop triggers in development builds only.
 
 🔧 Changes
 
@@ -18,6 +18,8 @@ preserved verbatim. The project follows [Semantic Versioning](https://semver.org
 
 🧹 Examples
 
+- New example [`forge-sql-orm-example-webtriggers`](examples/forge-sql-orm-example-webtriggers): all web triggers as static web triggers (Runs on Atlassian), with a page where each trigger opens in a new tab and shows the expected result for the current environment. `fetchSchemaWebTrigger` returns data, so it cannot be static: the example calls it from a resolver and shows the schema on the page. The example is built and deployed in CI and updated by `autoupdate.sh`.
+- Added a Runs on Atlassian eligibility check (`examples/check-forge-eligibility.sh`) for every example in CI. If the check fails, the build fails too.
 - Renamed the example frontends' `vite.config.ts` to `vite.config.mts` (and updated their `prettier` scripts). The configs use ESM syntax (`import`, `import.meta.dirname`) but were loaded as CommonJS, which Vite 8 reports as unsupported by the upcoming `configLoader: 'native'` default; the `.mts` extension makes them proper ES modules without changing `"type"` in the example `package.json` files. No runtime or published-package changes.
 
 📦 Dependency Updates

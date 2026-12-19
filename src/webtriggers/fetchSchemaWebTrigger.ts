@@ -28,6 +28,10 @@ interface CreateTableRow {
  * @note Uses an allowlist guard (`checkProductionEnvironment`): the function runs only when the Forge environment type is `DEVELOPMENT` or `STAGING`.
  * In `PRODUCTION`, in any unknown environment, or when the app context is unavailable it returns a 500 error and does nothing.
  *
+ * @note The schema is returned in the response body, so this cannot be used as a `response.type: static`
+ * web trigger (a static response has a fixed body) and such a trigger would make the app ineligible
+ * for Runs on Atlassian when declared as dynamic. Call it from a resolver and show the result instead.
+ *
  * @returns {Promise<TriggerResponse<string>>} A response containing SQL statements to recreate the database schema
  * - On success: Returns 200 status with SQL statements
  * - On failure: Returns 500 status with error message (including when called outside DEVELOPMENT and STAGING)

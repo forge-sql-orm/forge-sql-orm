@@ -1526,6 +1526,8 @@ function:
 
 ⚠️ **DEVELOPMENT AND STAGING ONLY**: This trigger is rejected unless the Forge environment is `DEVELOPMENT` or `STAGING` (it always fails in `PRODUCTION`).
 
+> **Runs on Atlassian:** this trigger returns the schema in the response body, so it cannot be declared as a static web trigger. To keep your app eligible, call `fetchSchemaWebTrigger()` from a resolver and display the result instead of exposing a web trigger (see [Web Triggers and Runs on Atlassian](#web-triggers-and-runs-on-atlassian)).
+
 This trigger retrieves the current database schema from Atlassian Forge SQL and generates SQL statements that can be used to recreate the database structure. It's useful for:
 
 - Development environment setup
@@ -1609,8 +1611,8 @@ function:
 
 **Security Considerations**:
 
-- The drop migrations trigger should be restricted to development environments
-- The fetch schema trigger should only be used in development
+- The drop migrations, drop tables and fetch schema triggers are enforced to run only in the `DEVELOPMENT` and `STAGING` environments (they return an error in `PRODUCTION`)
+- Treat that guard as a safety net, not as protection: **do not rely on it in production**. Declare the drop migrations and drop tables triggers (they delete data) only in development builds of your app, and do not ship them to a `production` deployment at all
 - Consider implementing additional authentication for these endpoints
 
 **Best Practices**:
@@ -1619,6 +1621,60 @@ function:
 - Test migrations in a development environment first
 - Use these triggers as part of your deployment pipeline
 - Monitor the execution logs in the Forge Developer Console
+
+### Web Triggers and Runs on Atlassian
+
+To keep your app eligible for [Runs on Atlassian](https://developer.atlassian.com/platform/forge/runs-on-atlassian/), every web trigger must be **static**: a web trigger that is `dynamic`, or has no `response.type`, makes the app ineligible (web triggers are dynamic by default). A static web trigger can only return responses declared in `manifest.yml`; the function does not build its own response, it selects one by returning `{ outputKey }`. See [Web trigger](https://developer.atlassian.com/platform/forge/manifest-reference/modules/web-trigger/) in the Forge documentation.
+
+The triggers of this library return a full `{ statusCode, body }` response, so wrap them and map the status code to an output key:
+
+```typescript
+import { applySchemaMigrations, dropSchemaMigrations } from "forge-sql-orm";
+import migration from "./migration";
+
+type StaticResponse = { outputKey: "ok" | "error" };
+
+const toStatic = async (response: Promise<{ statusCode: number }>): Promise<StaticResponse> => {
+  const { statusCode } = await response;
+  return { outputKey: statusCode >= 200 && statusCode < 300 ? "ok" : "error" };
+};
+
+export const applyMigrations = () => toStatic(applySchemaMigrations(migration));
+export const dropMigrations = () => toStatic(dropSchemaMigrations());
+```
+
+Declare the responses in `manifest.yml` (`urlFormat: v2` is recommended for new web triggers):
+
+```yaml
+modules:
+  webtrigger:
+    - key: apply-migrations
+      function: applyMigrations
+      urlFormat: v2
+      response:
+        type: static
+        outputs:
+          - key: ok
+            statusCode: 200
+            contentType: application/json
+            body: '{"status": "ok"}'
+          - key: error
+            statusCode: 500
+            contentType: application/json
+            body: '{"status": "error"}'
+  function:
+    - key: applyMigrations
+      handler: index.applyMigrations
+```
+
+Notes:
+
+- The HTTP body is fixed by the manifest, so the reason for a failure (for example the environment guard message of a development-only trigger) is not part of the response; read it in the Forge logs (`forge logs -e <environment>`).
+- `fetchSchemaWebTrigger` cannot be a static web trigger: it returns the generated SQL in the response body, and a static response has a fixed body. Call it from a resolver instead and show the result in your UI (the environment guard still applies); the example app does exactly this.
+- The same wrapper works for the other triggers of the library that do not return data (`slowQuerySchedulerTrigger`, `clearCacheSchedulerTrigger` from `forge-sql-orm-extra`, and so on).
+- Runs on Atlassian also requires that the manifest has no remotes, Connect modules or external egress domains. Check the whole app with `forge eligibility -e <environment>`, which lists every reason for ineligibility.
+
+A complete, deployable app with all web triggers declared as static, a page that opens each trigger in a new tab and the expected result per environment is in [forge-sql-orm-example-webtriggers](examples/forge-sql-orm-example-webtriggers). Its `permissions.external.navigation` entry is used only by that page to open the trigger URLs; you do not need it in your own app, and you should check its effect on eligibility with `forge eligibility` before keeping it.
 
 ## Query Analysis and Performance Optimization
 

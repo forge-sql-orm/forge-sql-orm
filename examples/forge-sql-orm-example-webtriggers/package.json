@@ -1,0 +1,29 @@
+{
+  "name": "forge-sql-orm-example-webtriggers",
+  "version": "1.0.0",
+  "description": "Forge app with a UI Kit page that opens every forge-sql-orm development web trigger, to verify the DEVELOPMENT/STAGING-only environment guard",
+  "main": "index.js",
+  "license": "MIT",
+  "private": true,
+  "dependencies": {
+    "@forge/api": "^8.6.1",
+    "@forge/bridge": "7.5.1",
+    "@forge/react": "12.6.2",
+    "@forge/resolver": "2.0.2",
+    "@forge/sql": "^4.0.13",
+    "drizzle-orm": "^0.45.4",
+    "forge-sql-orm": "^2.2.9",
+    "forge-sql-orm-extra": "2.2.9",
+    "react": "^18.2.0"
+  },
+  "scripts": {
+    "build:ci": "tsc --noEmit --project tsconfig.json",
+    "forge:debug": "forge tunnel -d -f index.handler",
+    "knip": "knip"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "knip": "^6.56.2",
+    "typescript": "^7.1.2"
+  }
+}
