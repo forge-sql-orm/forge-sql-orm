@@ -98,11 +98,22 @@ function buildGeneratedClause(column: InformationSchemaColumn, extra: string): s
   return `GENERATED ALWAYS AS (${column.generationExpression}) ${storage}`;
 }
 
+/** TiDB `AUTO_RANDOM`, with the shard bits when `EXTRA` reports them, e.g. `auto_random(5)`. */
+function buildAutoRandom(extra: string): string | undefined {
+  const match = /AUTO_RANDOM(?:\((\d+)(?:,\s*(\d+))?\))?/.exec(extra);
+  if (!match) {
+    return undefined;
+  }
+  const args = [match[1], match[2]].filter((value) => value !== undefined);
+  return args.length > 0 ? `AUTO_RANDOM(${args.join(",")})` : "AUTO_RANDOM";
+}
+
 function buildValueClauses(column: InformationSchemaColumn, extra: string): string[] {
   const onUpdate = /ON UPDATE (\S+)/.exec(extra);
   return [
     buildDefault(column, extra),
     extra.includes("AUTO_INCREMENT") ? "AUTO_INCREMENT" : undefined,
+    buildAutoRandom(extra),
     onUpdate ? `ON UPDATE ${onUpdate[1]}` : undefined,
   ].filter((clause): clause is string => clause !== undefined);
 }
@@ -226,22 +237,15 @@ export function buildCreateTableStatement(
   return `CREATE TABLE IF NOT EXISTS ${quoteIdentifier(tableName)} (\n  ${definitions.join(",\n  ")}\n)`;
 }
 
-/**
- * Reads the schema of the given tables from `INFORMATION_SCHEMA` with Drizzle queries and builds
- * one `CREATE TABLE IF NOT EXISTS` statement per table.
- *
- * @param tables - Names of the tables of the current database (system tables must be excluded)
- * @returns The statements in the order of `tables`; tables without columns are skipped
- */
-export async function generateCreateTableStatements(tables: string[]): Promise<string[]> {
-  if (tables.length === 0) {
-    return [];
-  }
+function createDb() {
+  return drizzle(forgeDriver);
+}
 
-  const db = drizzle(forgeDriver);
+type Db = ReturnType<typeof createDb>;
+
+async function fetchColumns(db: Db, tables: string[]): Promise<InformationSchemaColumn[]> {
   const currentSchema = sql`DATABASE()`;
-
-  const columns = await db
+  return db
     .select({
       tableName: informationSchemaColumns.tableName,
       columnName: informationSchemaColumns.columnName,
@@ -264,8 +268,11 @@ export async function generateCreateTableStatements(tables: string[]): Promise<s
       asc(informationSchemaColumns.tableName),
       asc(informationSchemaColumns.ordinalPosition),
     );
+}
 
-  const indexes = await db
+async function fetchIndexes(db: Db, tables: string[]): Promise<InformationSchemaIndex[]> {
+  const currentSchema = sql`DATABASE()`;
+  return db
     .select({
       tableName: informationSchemaStatistics.tableName,
       indexName: informationSchemaStatistics.indexName,
@@ -286,8 +293,11 @@ export async function generateCreateTableStatements(tables: string[]): Promise<s
       asc(informationSchemaStatistics.indexName),
       asc(informationSchemaStatistics.seqInIndex),
     );
+}
 
-  const foreignKeys = await db
+async function fetchForeignKeys(db: Db, tables: string[]): Promise<InformationSchemaForeignKey[]> {
+  const currentSchema = sql`DATABASE()`;
+  const rows = await db
     .select({
       tableName: informationSchemaKeyColumnUsage.tableName,
       constraintName: informationSchemaKeyColumnUsage.constraintName,
@@ -328,6 +338,27 @@ export async function generateCreateTableStatements(tables: string[]): Promise<s
       asc(informationSchemaKeyColumnUsage.constraintName),
       asc(informationSchemaKeyColumnUsage.ordinalPosition),
     );
+  return rows.filter(
+    (row): row is typeof row & { referencedTableName: string; referencedColumnName: string } =>
+      row.referencedTableName !== null && row.referencedColumnName !== null,
+  );
+}
+
+/**
+ * Reads the schema of the given tables from `INFORMATION_SCHEMA` with Drizzle queries and builds
+ * one `CREATE TABLE IF NOT EXISTS` statement per table.
+ *
+ * @param tables - Names of the tables of the current database (system tables must be excluded)
+ * @returns The statements in the order of `tables`; tables without columns are skipped
+ */
+export async function generateCreateTableStatements(tables: string[]): Promise<string[]> {
+  if (tables.length === 0) {
+    return [];
+  }
+  const db = createDb();
+  const columns = await fetchColumns(db, tables);
+  const indexes = await fetchIndexes(db, tables);
+  const foreignKeys = await fetchForeignKeys(db, tables);
 
   return tables
     .map((tableName) =>
@@ -335,14 +366,7 @@ export async function generateCreateTableStatements(tables: string[]): Promise<s
         tableName,
         columns.filter((row) => row.tableName === tableName),
         indexes.filter((row) => row.tableName === tableName),
-        foreignKeys.filter(
-          (
-            row,
-          ): row is typeof row & { referencedTableName: string; referencedColumnName: string } =>
-            row.tableName === tableName &&
-            row.referencedTableName !== null &&
-            row.referencedColumnName !== null,
-        ),
+        foreignKeys.filter((row) => row.tableName === tableName),
       ),
     )
     .filter((statement): statement is string => Boolean(statement));

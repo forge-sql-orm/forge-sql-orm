@@ -74,6 +74,14 @@ describe("createTableUtils", () => {
     it("should wrap other expression defaults in parentheses", () => {
       expect(
         buildColumnDefinition(
+          column({ columnDefault: "lower(`x`)", extra: "DEFAULT_GENERATED", columnType: "text" }),
+        ),
+      ).toBe("`c` text NOT NULL DEFAULT (lower(`x`))");
+    });
+
+    it("should keep a UUID default of a varchar(36) column", () => {
+      expect(
+        buildColumnDefinition(
           column({
             columnDefault: "uuid()",
             extra: "DEFAULT_GENERATED",
@@ -81,6 +89,30 @@ describe("createTableUtils", () => {
           }),
         ),
       ).toBe("`c` varchar(36) NOT NULL DEFAULT (uuid())");
+    });
+
+    it("should keep a uuid_to_bin(uuid()) default of a binary(16) column", () => {
+      expect(
+        buildColumnDefinition(
+          column({
+            columnDefault: "uuid_to_bin(uuid())",
+            extra: "DEFAULT_GENERATED",
+            columnType: "binary(16)",
+          }),
+        ),
+      ).toBe("`c` binary(16) NOT NULL DEFAULT (uuid_to_bin(uuid()))");
+    });
+
+    it("should keep AUTO_RANDOM (with and without shard bits)", () => {
+      expect(buildColumnDefinition(column({ columnType: "bigint", extra: "auto_random" }))).toBe(
+        "`c` bigint NOT NULL AUTO_RANDOM",
+      );
+      expect(buildColumnDefinition(column({ columnType: "bigint", extra: "auto_random(5)" }))).toBe(
+        "`c` bigint NOT NULL AUTO_RANDOM(5)",
+      );
+      expect(
+        buildColumnDefinition(column({ columnType: "bigint", extra: "AUTO_RANDOM(5,64)" })),
+      ).toBe("`c` bigint NOT NULL AUTO_RANDOM(5,64)");
     });
 
     it("should add AUTO_INCREMENT and COMMENT", () => {
