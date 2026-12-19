@@ -1448,8 +1448,15 @@ This trigger allows you to apply database migrations through a web endpoint. It'
 import { applySchemaMigrations } from "forge-sql-orm";
 import migration from "./migration";
 
+// For install / scheduled triggers: the return value is not used
 export const handlerMigration = async () => {
   return applySchemaMigrations(migration);
+};
+
+// For the static web trigger below: select one of the responses declared in manifest.yml
+export const applyMigrations = async () => {
+  const { statusCode } = await applySchemaMigrations(migration);
+  return { outputKey: statusCode >= 200 && statusCode < 300 ? "ok" : "error" };
 };
 ```
 
@@ -1468,20 +1475,28 @@ Configure in `manifest.yml`:
 ```yaml
 webtrigger:
   - key: invoke-schema-migration
-    function: runSchemaMigration
-    security:
-      egress:
-        allowDataEgress: false
-        allowedResponses:
-          - statusCode: 200
-            body: '{"body": "Migrations successfully executed"}'
+    function: applyMigrations
+    urlFormat: v2
+    response:
+      type: static
+      outputs:
+        - key: ok
+          statusCode: 200
+          contentType: application/json
+          body: '{"status": "ok"}'
+        - key: error
+          statusCode: 500
+          contentType: application/json
+          body: '{"status": "error"}'
 sql:
   - key: main
     engine: mysql
 function:
-  - key: runSchemaMigration
-    handler: index.handlerMigration
+  - key: applyMigrations
+    handler: index.applyMigrations
 ```
+
+The web trigger is declared as **static** (`response.type: static`), which is required to keep the app eligible for Runs on Atlassian, see [Web Triggers and Runs on Atlassian](#web-triggers-and-runs-on-atlassian). A web trigger without `response.type`, even with the legacy `security.egress` settings, is dynamic and makes the app ineligible.
 
 > **Environment guard:** the development-only triggers (`dropSchemaMigrations`, `dropTableSchemaMigrations` and `fetchSchemaWebTrigger`, described below) run **only in the `DEVELOPMENT` and `STAGING` Forge environments**. In `PRODUCTION`, in any unknown environment, or when the app context is unavailable they return HTTP 500 and do nothing (fail closed). The same check is exported as `checkProductionEnvironment(functionName)` if you want to protect your own development-only handlers.
 
