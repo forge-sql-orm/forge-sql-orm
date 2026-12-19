@@ -14,6 +14,7 @@ preserved verbatim. The project follows [Semantic Versioning](https://semver.org
 
 🔧 Changes
 
+- `fetchSchemaWebTrigger` no longer uses `SHOW CREATE TABLE`, which Forge SQL rejects with `SQL_POLICY_VIOLATION`. The `CREATE TABLE` statements are now built from `INFORMATION_SCHEMA` (columns, primary key, indexes and foreign keys) with Drizzle queries. New Drizzle models `informationSchemaColumns`, `informationSchemaStatistics`, `informationSchemaKeyColumnUsage` and `informationSchemaReferentialConstraints` are added to `SystemTables`. Table options such as charset and collation are not included.
 - Release workflow: the `npm publish --provenance` command now runs as its own workflow step (the packing and SBOM generation moved to `scripts/ci/pack-package.sh`, which no longer publishes). Behavior is unchanged (same tarball, same provenance, still idempotent on re-runs); the explicit step lets OpenSSF Scorecard's Packaging check recognize the npm publishing workflow. No runtime or published-package changes.
 
 🧹 Examples

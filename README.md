@@ -1543,7 +1543,7 @@ function:
 
 > **Runs on Atlassian:** this trigger returns the schema in the response body, so it cannot be declared as a static web trigger. To keep your app eligible, call `fetchSchemaWebTrigger()` from a resolver and display the result instead of exposing a web trigger (see [Web Triggers and Runs on Atlassian](#web-triggers-and-runs-on-atlassian)).
 
-This trigger retrieves the current database schema from Atlassian Forge SQL and generates SQL statements that can be used to recreate the database structure. It's useful for:
+This trigger retrieves the current database schema from Atlassian Forge SQL and generates SQL statements that can be used to recreate the database structure. The statements are built from `INFORMATION_SCHEMA` (Forge SQL does not allow `SHOW CREATE TABLE`) and contain columns, the primary key, indexes and foreign keys; table options such as charset and collation are not included. It's useful for:
 
 - Development environment setup
 - Schema documentation

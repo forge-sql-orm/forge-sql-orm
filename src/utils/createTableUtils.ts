@@ -1,0 +1,334 @@
+// SPDX-FileCopyrightText: 2025 Vasyl Zakharchenko
+// SPDX-License-Identifier: MIT
+
+import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/mysql-proxy";
+import {
+  informationSchemaColumns,
+  informationSchemaKeyColumnUsage,
+  informationSchemaReferentialConstraints,
+  informationSchemaStatistics,
+} from "../core/SystemTables";
+import { forgeDriver } from "./forgeDriver";
+
+/**
+ * Builds `CREATE TABLE` statements from `INFORMATION_SCHEMA` (Drizzle models in `SystemTables`).
+ *
+ * Forge SQL rejects `SHOW CREATE TABLE` with `SQL_POLICY_VIOLATION`, but plain `SELECT`
+ * queries on `INFORMATION_SCHEMA` are allowed, so the DDL is reconstructed from them.
+ * The statement contains columns, the primary key, secondary indexes and foreign keys.
+ * Table options (engine, charset, collation) are not included.
+ */
+
+/** A row of `INFORMATION_SCHEMA.COLUMNS`. */
+export interface InformationSchemaColumn {
+  tableName: string;
+  columnName: string;
+  position: number;
+  columnType: string;
+  isNullable: string;
+  columnDefault: string | null;
+  extra: string | null;
+  generationExpression: string | null;
+  columnComment: string | null;
+}
+
+/** A row of `INFORMATION_SCHEMA.STATISTICS`. */
+export interface InformationSchemaIndex {
+  tableName: string;
+  indexName: string;
+  nonUnique: number;
+  seqInIndex: number;
+  columnName: string | null;
+  subPart: number | null;
+}
+
+/** A foreign key column: `KEY_COLUMN_USAGE` joined with `REFERENTIAL_CONSTRAINTS`. */
+export interface InformationSchemaForeignKey {
+  tableName: string;
+  constraintName: string;
+  columnName: string;
+  position: number;
+  referencedTableName: string;
+  referencedColumnName: string;
+  updateRule: string | null;
+  deleteRule: string | null;
+}
+
+/**
+ * Quotes an identifier with backticks.
+ */
+export function quoteIdentifier(name: string): string {
+  return `\`${name.replaceAll("`", "``")}\``;
+}
+
+/**
+ * Quotes a string literal with single quotes.
+ */
+export function quoteString(value: string): string {
+  return `'${value.replaceAll("\\", "\\\\").replaceAll("'", "''")}'`;
+}
+
+function byNumber(a: number, b: number): number {
+  return a - b;
+}
+
+function buildDefault(column: InformationSchemaColumn, extra: string): string | undefined {
+  if (column.columnDefault === null || column.columnDefault === undefined) {
+    return column.isNullable === "YES" ? "DEFAULT NULL" : undefined;
+  }
+  if (extra.includes("DEFAULT_GENERATED")) {
+    // expression default, for example CURRENT_TIMESTAMP or (uuid())
+    return /^current_timestamp/i.test(column.columnDefault)
+      ? `DEFAULT ${column.columnDefault}`
+      : `DEFAULT (${column.columnDefault})`;
+  }
+  return `DEFAULT ${quoteString(column.columnDefault)}`;
+}
+
+/**
+ * Builds the definition of a single column, for example
+ * `` `name` varchar(200) NOT NULL DEFAULT 'x' ``.
+ */
+export function buildColumnDefinition(column: InformationSchemaColumn): string {
+  const extra = (column.extra ?? "").toUpperCase();
+  const parts = [quoteIdentifier(column.columnName), column.columnType];
+
+  const generated = extra.includes("VIRTUAL GENERATED") || extra.includes("STORED GENERATED");
+  if (generated && column.generationExpression) {
+    parts.push(
+      `GENERATED ALWAYS AS (${column.generationExpression}) ${extra.includes("STORED") ? "STORED" : "VIRTUAL"}`,
+    );
+  }
+
+  if (column.isNullable === "NO") {
+    parts.push("NOT NULL");
+  }
+
+  if (!generated) {
+    const defaultClause = buildDefault(column, extra);
+    if (defaultClause) {
+      parts.push(defaultClause);
+    }
+    if (extra.includes("AUTO_INCREMENT")) {
+      parts.push("AUTO_INCREMENT");
+    }
+    const onUpdate = /ON UPDATE (\S+)/.exec(extra);
+    if (onUpdate) {
+      parts.push(`ON UPDATE ${onUpdate[1]}`);
+    }
+  }
+
+  if (column.columnComment) {
+    parts.push(`COMMENT ${quoteString(column.columnComment)}`);
+  }
+  return parts.join(" ");
+}
+
+function buildIndexDefinitions(indexes: InformationSchemaIndex[]): string[] {
+  const groups = new Map<string, InformationSchemaIndex[]>();
+  for (const index of indexes) {
+    if (index.columnName === null || index.columnName === undefined) {
+      continue; // expression indexes are not supported
+    }
+    groups.set(index.indexName, [...(groups.get(index.indexName) ?? []), index]);
+  }
+
+  const definitions: { primary: boolean; definition: string }[] = [];
+  for (const [indexName, rows] of groups) {
+    const columns = [...rows]
+      .sort((a, b) => byNumber(a.seqInIndex, b.seqInIndex))
+      .map((row) => {
+        const subPart = row.subPart ? `(${Number(row.subPart)})` : "";
+        return `${quoteIdentifier(row.columnName as string)}${subPart}`;
+      })
+      .join(",");
+    if (indexName === "PRIMARY") {
+      definitions.push({ primary: true, definition: `PRIMARY KEY (${columns})` });
+    } else {
+      const unique = Number(rows[0].nonUnique) === 0 ? "UNIQUE KEY" : "KEY";
+      definitions.push({
+        primary: false,
+        definition: `${unique} ${quoteIdentifier(indexName)} (${columns})`,
+      });
+    }
+  }
+  // primary key first, then the other indexes in the order they were returned
+  return definitions.sort((a, b) => Number(b.primary) - Number(a.primary)).map((d) => d.definition);
+}
+
+function buildForeignKeyDefinitions(foreignKeys: InformationSchemaForeignKey[]): string[] {
+  const groups = new Map<string, InformationSchemaForeignKey[]>();
+  for (const foreignKey of foreignKeys) {
+    groups.set(foreignKey.constraintName, [
+      ...(groups.get(foreignKey.constraintName) ?? []),
+      foreignKey,
+    ]);
+  }
+
+  return [...groups].map(([constraintName, rows]) => {
+    const sorted = [...rows].sort((a, b) => byNumber(a.position, b.position));
+    const columns = sorted.map((row) => quoteIdentifier(row.columnName)).join(",");
+    const referenced = sorted.map((row) => quoteIdentifier(row.referencedColumnName)).join(",");
+    const parts = [
+      `CONSTRAINT ${quoteIdentifier(constraintName)} FOREIGN KEY (${columns})`,
+      `REFERENCES ${quoteIdentifier(sorted[0].referencedTableName)} (${referenced})`,
+    ];
+    const { deleteRule, updateRule } = sorted[0];
+    if (deleteRule && deleteRule !== "NO ACTION") {
+      parts.push(`ON DELETE ${deleteRule}`);
+    }
+    if (updateRule && updateRule !== "NO ACTION") {
+      parts.push(`ON UPDATE ${updateRule}`);
+    }
+    return parts.join(" ");
+  });
+}
+
+/**
+ * Builds one `CREATE TABLE IF NOT EXISTS` statement for a table.
+ *
+ * @param tableName - Table name
+ * @param columns - Rows of `INFORMATION_SCHEMA.COLUMNS` of this table
+ * @param indexes - Rows of `INFORMATION_SCHEMA.STATISTICS` of this table (primary key included)
+ * @param foreignKeys - Foreign key rows of this table
+ * @returns The statement, or `undefined` when the table has no columns
+ */
+export function buildCreateTableStatement(
+  tableName: string,
+  columns: InformationSchemaColumn[],
+  indexes: InformationSchemaIndex[],
+  foreignKeys: InformationSchemaForeignKey[],
+): string | undefined {
+  if (columns.length === 0) {
+    return undefined;
+  }
+  const definitions = [
+    ...[...columns].sort((a, b) => byNumber(a.position, b.position)).map(buildColumnDefinition),
+    ...buildIndexDefinitions(indexes),
+    ...buildForeignKeyDefinitions(foreignKeys),
+  ];
+  return `CREATE TABLE IF NOT EXISTS ${quoteIdentifier(tableName)} (\n  ${definitions.join(",\n  ")}\n)`;
+}
+
+/**
+ * Reads the schema of the given tables from `INFORMATION_SCHEMA` with Drizzle queries and builds
+ * one `CREATE TABLE IF NOT EXISTS` statement per table.
+ *
+ * @param tables - Names of the tables of the current database (system tables must be excluded)
+ * @returns The statements in the order of `tables`; tables without columns are skipped
+ */
+export async function generateCreateTableStatements(tables: string[]): Promise<string[]> {
+  if (tables.length === 0) {
+    return [];
+  }
+
+  const db = drizzle(forgeDriver);
+  const currentSchema = sql`DATABASE()`;
+
+  const columns = await db
+    .select({
+      tableName: informationSchemaColumns.tableName,
+      columnName: informationSchemaColumns.columnName,
+      position: informationSchemaColumns.ordinalPosition,
+      columnType: informationSchemaColumns.columnType,
+      isNullable: informationSchemaColumns.isNullable,
+      columnDefault: informationSchemaColumns.columnDefault,
+      extra: informationSchemaColumns.extra,
+      generationExpression: informationSchemaColumns.generationExpression,
+      columnComment: informationSchemaColumns.columnComment,
+    })
+    .from(informationSchemaColumns)
+    .where(
+      and(
+        eq(informationSchemaColumns.tableSchema, currentSchema),
+        inArray(informationSchemaColumns.tableName, tables),
+      ),
+    )
+    .orderBy(
+      asc(informationSchemaColumns.tableName),
+      asc(informationSchemaColumns.ordinalPosition),
+    );
+
+  const indexes = await db
+    .select({
+      tableName: informationSchemaStatistics.tableName,
+      indexName: informationSchemaStatistics.indexName,
+      nonUnique: informationSchemaStatistics.nonUnique,
+      seqInIndex: informationSchemaStatistics.seqInIndex,
+      columnName: informationSchemaStatistics.columnName,
+      subPart: informationSchemaStatistics.subPart,
+    })
+    .from(informationSchemaStatistics)
+    .where(
+      and(
+        eq(informationSchemaStatistics.tableSchema, currentSchema),
+        inArray(informationSchemaStatistics.tableName, tables),
+      ),
+    )
+    .orderBy(
+      asc(informationSchemaStatistics.tableName),
+      asc(informationSchemaStatistics.indexName),
+      asc(informationSchemaStatistics.seqInIndex),
+    );
+
+  const foreignKeys = await db
+    .select({
+      tableName: informationSchemaKeyColumnUsage.tableName,
+      constraintName: informationSchemaKeyColumnUsage.constraintName,
+      columnName: informationSchemaKeyColumnUsage.columnName,
+      position: informationSchemaKeyColumnUsage.ordinalPosition,
+      referencedTableName: informationSchemaKeyColumnUsage.referencedTableName,
+      referencedColumnName: informationSchemaKeyColumnUsage.referencedColumnName,
+      updateRule: informationSchemaReferentialConstraints.updateRule,
+      deleteRule: informationSchemaReferentialConstraints.deleteRule,
+    })
+    .from(informationSchemaKeyColumnUsage)
+    .innerJoin(
+      informationSchemaReferentialConstraints,
+      and(
+        eq(
+          informationSchemaReferentialConstraints.constraintSchema,
+          informationSchemaKeyColumnUsage.constraintSchema,
+        ),
+        eq(
+          informationSchemaReferentialConstraints.tableName,
+          informationSchemaKeyColumnUsage.tableName,
+        ),
+        eq(
+          informationSchemaReferentialConstraints.constraintName,
+          informationSchemaKeyColumnUsage.constraintName,
+        ),
+      ),
+    )
+    .where(
+      and(
+        eq(informationSchemaKeyColumnUsage.tableSchema, currentSchema),
+        isNotNull(informationSchemaKeyColumnUsage.referencedTableName),
+        inArray(informationSchemaKeyColumnUsage.tableName, tables),
+      ),
+    )
+    .orderBy(
+      asc(informationSchemaKeyColumnUsage.tableName),
+      asc(informationSchemaKeyColumnUsage.constraintName),
+      asc(informationSchemaKeyColumnUsage.ordinalPosition),
+    );
+
+  return tables
+    .map((tableName) =>
+      buildCreateTableStatement(
+        tableName,
+        columns.filter((row) => row.tableName === tableName),
+        indexes.filter((row) => row.tableName === tableName),
+        foreignKeys.filter(
+          (
+            row,
+          ): row is typeof row & { referencedTableName: string; referencedColumnName: string } =>
+            row.tableName === tableName &&
+            row.referencedTableName !== null &&
+            row.referencedColumnName !== null,
+        ),
+      ),
+    )
+    .filter((statement): statement is string => Boolean(statement));
+}

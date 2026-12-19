@@ -1,23 +1,22 @@
 // SPDX-FileCopyrightText: 2025 Vasyl Zakharchenko
 // SPDX-License-Identifier: MIT
 
-import { sql } from "@forge/sql";
 import { getHttpResponse, TriggerResponse } from "./index";
 import { forgeSystemTables, getTables } from "../core/SystemTables";
 import { getTableName } from "drizzle-orm/table";
 import { checkProductionEnvironment } from "../utils/sqlUtils";
 import { extractSqlErrorMessage } from "../utils/errorUtils";
-
-interface CreateTableRow {
-  Table: string;
-  "Create Table": string;
-}
+import { generateCreateTableStatements } from "../utils/createTableUtils";
 
 /**
  * ⚠️ DEVELOPMENT AND STAGING ONLY WEB TRIGGER ⚠️
  *
  * This web trigger retrieves the current database schema from Atlassian Forge SQL.
  * It generates SQL statements that can be used to recreate the database structure.
+ *
+ * The statements are built from `INFORMATION_SCHEMA` (columns, primary key, indexes and foreign keys)
+ * because Forge SQL rejects `SHOW CREATE TABLE` with `SQL_POLICY_VIOLATION`. Table options such as
+ * charset and collation are not included, and expression indexes are skipped.
  *
  * @warning This trigger should ONLY be used in DEVELOPMENT and STAGING environments. It:
  * - Exposes your database structure
@@ -52,7 +51,11 @@ export async function fetchSchemaWebTrigger(): Promise<TriggerResponse<string>> 
   }
   try {
     const tables = await getTables();
-    const createTableStatements = await generateCreateTableStatements(tables);
+    // Forge SQL rejects SHOW CREATE TABLE (SQL_POLICY_VIOLATION): the statements are built from
+    // INFORMATION_SCHEMA. System tables are skipped.
+    const createTableStatements = await generateCreateTableStatements(
+      tables.filter((tableName) => !isSystemTable(tableName)),
+    );
     const sqlStatements = wrapWithForeignKeyChecks(createTableStatements);
 
     return getHttpResponse<string>(200, sqlStatements.join(";\n"));
@@ -65,36 +68,10 @@ export async function fetchSchemaWebTrigger(): Promise<TriggerResponse<string>> 
 }
 
 /**
- * Generates CREATE TABLE statements for each table
- */
-async function generateCreateTableStatements(tables: string[]): Promise<string[]> {
-  const statements: string[] = [];
-
-  for (const table of tables) {
-    const createTableResult = await sql.executeDDL<CreateTableRow>(`SHOW CREATE TABLE "${table}"`); // NOSONAR sequential on purpose
-    const createTableStatements = createTableResult.rows
-      .filter((row) => !isSystemTable(row.Table))
-      .filter((row) => Boolean(row["Create Table"]))
-      .map((row) => formatCreateTableStatement(row["Create Table"]));
-
-    statements.push(...createTableStatements);
-  }
-
-  return statements;
-}
-
-/**
  * Checks if the table is a system table
  */
 function isSystemTable(tableName: string): boolean {
   return forgeSystemTables.some((st) => getTableName(st) === tableName);
-}
-
-/**
- * Formats the CREATE TABLE statement
- */
-function formatCreateTableStatement(statement: string): string {
-  return statement.replace(/"/g, "").replace("CREATE TABLE", "CREATE TABLE IF NOT EXISTS");
 }
 
 /**
