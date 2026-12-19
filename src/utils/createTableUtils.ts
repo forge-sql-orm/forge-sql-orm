@@ -8,6 +8,7 @@ import {
   informationSchemaKeyColumnUsage,
   informationSchemaReferentialConstraints,
   informationSchemaStatistics,
+  informationSchemaTables,
 } from "../core/SystemTables";
 import { forgeDriver } from "./forgeDriver";
 
@@ -345,6 +346,71 @@ async function fetchForeignKeys(db: Db, tables: string[]): Promise<InformationSc
 }
 
 /**
+ * Reads `TIDB_ROW_ID_SHARDING_INFO` (AUTO_RANDOM settings) of the given tables.
+ * The result is only used to complete AUTO_RANDOM columns, so a failure must not break the export.
+ *
+ * @returns Table name -> `AUTO_RANDOM(bits[,range])`, only for tables that use AUTO_RANDOM
+ */
+async function fetchAutoRandom(db: Db, tables: string[]): Promise<Map<string, string>> {
+  const result = new Map<string, string>();
+  try {
+    const rows = await db
+      .select({
+        tableName: informationSchemaTables.tableName,
+        info: informationSchemaTables.tidbRowIdShardingInfo,
+      })
+      .from(informationSchemaTables)
+      .where(
+        and(
+          eq(informationSchemaTables.tableSchema, sql`DATABASE()`),
+          inArray(informationSchemaTables.tableName, tables),
+        ),
+      );
+    for (const { tableName, info } of rows) {
+      const bits = /PK_AUTO_RANDOM_BITS=(\d+)/i.exec(info ?? "")?.[1];
+      if (bits) {
+        const range = /RANGE_BITS=(\d+)/i.exec(info ?? "")?.[1];
+        result.set(tableName, `AUTO_RANDOM(${range ? `${bits},${range}` : bits})`);
+      }
+    }
+  } catch (error) {
+    // eslint-disable-next-line no-console
+    console.warn("Cannot read TIDB_ROW_ID_SHARDING_INFO, AUTO_RANDOM bits are skipped", error);
+  }
+  return result;
+}
+
+/**
+ * Marks the single primary key column of AUTO_RANDOM tables with the AUTO_RANDOM settings of
+ * the table, so the column keeps them even if `EXTRA` does not report them.
+ */
+function applyAutoRandom(
+  columns: InformationSchemaColumn[],
+  indexes: InformationSchemaIndex[],
+  autoRandom: Map<string, string>,
+): InformationSchemaColumn[] {
+  if (autoRandom.size === 0) {
+    return columns;
+  }
+  return columns.map((column) => {
+    const clause = autoRandom.get(column.tableName);
+    const isPrimaryKey = indexes.some(
+      (index) =>
+        index.tableName === column.tableName &&
+        index.indexName === "PRIMARY" &&
+        index.columnName === column.columnName,
+    );
+    return clause && isPrimaryKey
+      ? {
+          ...column,
+          extra:
+            `${(column.extra ?? "").replace(/AUTO_RANDOM(\(\d+(,\s*\d+)?\))?/i, "")} ${clause}`.trim(),
+        }
+      : column;
+  });
+}
+
+/**
  * Reads the schema of the given tables from `INFORMATION_SCHEMA` with Drizzle queries and builds
  * one `CREATE TABLE IF NOT EXISTS` statement per table.
  *
@@ -359,12 +425,14 @@ export async function generateCreateTableStatements(tables: string[]): Promise<s
   const columns = await fetchColumns(db, tables);
   const indexes = await fetchIndexes(db, tables);
   const foreignKeys = await fetchForeignKeys(db, tables);
+  const autoRandom = await fetchAutoRandom(db, tables);
+  const columnsWithAutoRandom = applyAutoRandom(columns, indexes, autoRandom);
 
   return tables
     .map((tableName) =>
       buildCreateTableStatement(
         tableName,
-        columns.filter((row) => row.tableName === tableName),
+        columnsWithAutoRandom.filter((row) => row.tableName === tableName),
         indexes.filter((row) => row.tableName === tableName),
         foreignKeys.filter((row) => row.tableName === tableName),
       ),

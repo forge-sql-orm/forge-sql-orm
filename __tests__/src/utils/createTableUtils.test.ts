@@ -255,10 +255,12 @@ describe("createTableUtils", () => {
       columns?: unknown[][];
       indexes?: unknown[][];
       foreignKeys?: unknown[][];
+      tables?: unknown[][];
     }) =>
       vi.mocked(forgeDriver).mockImplementation((async (query: string) => {
         if (query.includes("`KEY_COLUMN_USAGE`")) return { rows: rows.foreignKeys ?? [] };
         if (query.includes("`STATISTICS`")) return { rows: rows.indexes ?? [] };
+        if (query.includes("`TABLES`")) return { rows: rows.tables ?? [] };
         if (query.includes("`COLUMNS`")) return { rows: rows.columns ?? [] };
         return { rows: [] };
       }) as any);
@@ -292,7 +294,7 @@ describe("createTableUtils", () => {
       ]);
 
       const queries = vi.mocked(forgeDriver).mock.calls.map(([query]) => query);
-      expect(queries).toHaveLength(3);
+      expect(queries).toHaveLength(4);
       for (const query of queries) {
         expect(query).toContain("`information_schema`");
         expect(query).toContain("DATABASE()");
@@ -300,6 +302,50 @@ describe("createTableUtils", () => {
       }
       // the tables are passed as parameters of the IN (...) filter
       expect(vi.mocked(forgeDriver).mock.calls[0][1]).toEqual(["users", "orders"]);
+    });
+
+    it("should complete AUTO_RANDOM of the primary key from TIDB_ROW_ID_SHARDING_INFO", async () => {
+      mockDriver({
+        columns: [
+          ["users", "id", 1, "bigint(20)", "NO", null, "auto_random", null, ""],
+          ["users", "name", 2, "varchar(200)", "YES", null, "", null, ""],
+          ["events", "id", 1, "bigint(20)", "NO", null, "", null, ""],
+          ["plain", "id", 1, "bigint(20)", "NO", null, "", null, ""],
+        ],
+        indexes: [
+          ["users", "PRIMARY", 0, 1, "id", null],
+          ["events", "PRIMARY", 0, 1, "id", null],
+          ["plain", "PRIMARY", 0, 1, "id", null],
+        ],
+        tables: [
+          ["users", "PK_AUTO_RANDOM_BITS=5"],
+          ["events", "PK_AUTO_RANDOM_BITS=3, RANGE_BITS=54"],
+          ["plain", null],
+        ],
+      });
+
+      const statements = await generateCreateTableStatements(["users", "events", "plain"]);
+
+      expect(statements[0]).toContain("`id` bigint(20) NOT NULL AUTO_RANDOM(5),");
+      expect(statements[1]).toContain("`id` bigint(20) NOT NULL AUTO_RANDOM(3,54),");
+      expect(statements[2]).toContain("`id` bigint(20) NOT NULL,");
+    });
+
+    it("should still build the statements when TIDB_ROW_ID_SHARDING_INFO cannot be read", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      vi.mocked(forgeDriver).mockImplementation((async (query: string) => {
+        if (query.includes("`TABLES`")) throw new Error("unknown column");
+        if (query.includes("`COLUMNS`")) {
+          return {
+            rows: [["users", "id", 1, "bigint(20)", "NO", null, "auto_random(5)", null, ""]],
+          };
+        }
+        return { rows: [] };
+      }) as any);
+
+      const statements = await generateCreateTableStatements(["users"]);
+
+      expect(statements[0]).toContain("`id` bigint(20) NOT NULL AUTO_RANDOM(5)");
     });
 
     it("should skip tables that have no columns", async () => {
