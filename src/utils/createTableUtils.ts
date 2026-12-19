@@ -370,7 +370,8 @@ async function fetchAutoRandom(db: Db, tables: string[]): Promise<Map<string, st
       const bits = /PK_AUTO_RANDOM_BITS=(\d+)/i.exec(info ?? "")?.[1];
       if (bits) {
         const range = /RANGE_BITS=(\d+)/i.exec(info ?? "")?.[1];
-        result.set(tableName, `AUTO_RANDOM(${range ? `${bits},${range}` : bits})`);
+        const args = range ? [bits, range].join(",") : bits;
+        result.set(tableName, `AUTO_RANDOM(${args})`);
       }
     }
   } catch (error) {
