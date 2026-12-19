@@ -1,9 +1,6 @@
 permissions:
   scopes:
     - "storage:app"
-  external:
-    navigation:
-      - address: "*.atlassian-dev.net"
 modules:
   jira:globalPage:
     - key: forge-sql-orm-webtriggers-global-page

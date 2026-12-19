@@ -1672,9 +1672,9 @@ Notes:
 - The HTTP body is fixed by the manifest, so the reason for a failure (for example the environment guard message of a development-only trigger) is not part of the response; read it in the Forge logs (`forge logs -e <environment>`).
 - `fetchSchemaWebTrigger` cannot be a static web trigger: it returns the generated SQL in the response body, and a static response has a fixed body. Call it from a resolver instead and show the result in your UI (the environment guard still applies); the example app does exactly this.
 - The same wrapper works for the other triggers of the library that do not return data (`slowQuerySchedulerTrigger`, `clearCacheSchedulerTrigger` from `forge-sql-orm-extra`, and so on).
-- Runs on Atlassian also requires that the manifest has no remotes, Connect modules or external egress domains. Check the whole app with `forge eligibility -e <environment>`, which lists every reason for ineligibility.
+- Runs on Atlassian also requires that the manifest has no remotes, Connect modules, or external egress domains, except pre-approved domains declared with `category: analytics` and `inScopeEUD: false` (analytics egress that does not include in-scope End-User Data). Check the whole app with `forge eligibility -e <environment>`, which lists every reason for ineligibility.
 
-A complete, deployable app with all web triggers declared as static, a page that opens each trigger in a new tab and the expected result per environment is in [forge-sql-orm-example-webtriggers](examples/forge-sql-orm-example-webtriggers). Its `permissions.external.navigation` entry is used only by that page to open the trigger URLs; you do not need it in your own app, and you should check its effect on eligibility with `forge eligibility` before keeping it.
+A complete, deployable app with all web triggers declared as static, a page that shows each trigger URL and the expected result per environment is in [forge-sql-orm-example-webtriggers](examples/forge-sql-orm-example-webtriggers).
 
 ## Query Analysis and Performance Optimization
 

@@ -27,6 +27,7 @@ const ALLOWED = ["DEVELOPMENT", "STAGING"];
 const head = {
   cells: [
     { key: "trigger", content: "Web trigger" },
+    { key: "url", content: "URL" },
     { key: "expected", content: "Expected in this environment" },
     { key: "open", content: "" },
   ],
@@ -42,8 +43,20 @@ const expected = (trigger: TriggerInfo, environmentType: string): string => {
 const App = () => {
   const [data, setData] = useState<WebTriggersResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [openError, setOpenError] = useState<string | null>(null);
   const [schema, setSchema] = useState<FetchSchemaResult | null>(null);
   const [schemaLoading, setSchemaLoading] = useState(false);
+
+  // No external navigation permission is declared on purpose (it is not needed by the library and
+  // keeps the app eligible for Runs on Atlassian), so opening may be blocked: copy the URL instead.
+  const openTrigger = async (url: string) => {
+    try {
+      setOpenError(null);
+      await router.open(url);
+    } catch {
+      setOpenError("Could not open the link here: copy the URL from the table into a new tab.");
+    }
+  };
 
   const fetchSchema = async () => {
     setSchemaLoading(true);
@@ -77,10 +90,11 @@ const App = () => {
         key: `${trigger.key}-title`,
         content: trigger.destructive ? `${trigger.title} (deletes data)` : trigger.title,
       },
+      { key: `${trigger.key}-url`, content: trigger.url },
       { key: `${trigger.key}-expected`, content: expected(trigger, data.environmentType) },
       {
         key: `${trigger.key}-open`,
-        content: <Button onClick={() => router.open(trigger.url)}>Open in new tab</Button>,
+        content: <Button onClick={() => openTrigger(trigger.url)}>Open in new tab</Button>,
       },
     ],
   }));
@@ -99,6 +113,7 @@ const App = () => {
         DEVELOPMENT) and return HTTP 500 in PRODUCTION.
       </Text>
       <DynamicTable head={head} rows={rows} />
+      {openError && <Text>{openError}</Text>}
       <Heading as="h3">Fetch schema (called from the resolver)</Heading>
       <Text>
         fetchSchemaWebTrigger returns the schema in the response body, which a static web trigger

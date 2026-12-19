@@ -160,7 +160,7 @@ The **TypeScript** counterpart of the NodeNext example: a Forge app compiled wit
 Minimal Forge app for manually verifying the **environment guard** of the development web triggers (`fetchSchemaWebTrigger`, `dropSchemaMigrations`, `dropTableSchemaMigrations`), which must run only in `DEVELOPMENT` and `STAGING`.
 
 - UI Kit global page that shows the current environment
-- One button per web trigger (static web triggers from `forge-sql-orm` and `forge-sql-orm-extra`, guarded and not guarded), opening its URL in a new tab, with the expected result for the environment
+- One button per web trigger (static web triggers from `forge-sql-orm` and `forge-sql-orm-extra`, guarded and not guarded), showing its URL (with a button to open it in a new tab) and the expected result for the environment
 - `fetchSchemaWebTrigger` called from a resolver, with the schema shown on the page (it returns data, so it cannot be a static web trigger)
 - Deploy it to `development`, `staging`, `production` and a custom environment to check the behavior of each
 

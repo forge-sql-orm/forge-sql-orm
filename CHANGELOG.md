@@ -18,7 +18,8 @@ preserved verbatim. The project follows [Semantic Versioning](https://semver.org
 
 🧹 Examples
 
-- New example [`forge-sql-orm-example-webtriggers`](examples/forge-sql-orm-example-webtriggers): all web triggers as static web triggers (Runs on Atlassian), with a page where each trigger opens in a new tab and shows the expected result for the current environment. `fetchSchemaWebTrigger` returns data, so it cannot be static: the example calls it from a resolver and shows the schema on the page. The example is built and deployed in CI and updated by `autoupdate.sh`.
+- New example [`forge-sql-orm-example-webtriggers`](examples/forge-sql-orm-example-webtriggers): all web triggers as static web triggers (Runs on Atlassian), with a page that shows each trigger URL and the expected result for the current environment. `fetchSchemaWebTrigger` returns data, so it cannot be static: the example calls it from a resolver and shows the schema on the page. The example is built and deployed in CI and updated by `autoupdate.sh`.
+- `forge-sql-orm-example-nodenext-js`: the web trigger is now a static web trigger (`response.type: static`), so the example is eligible for Runs on Atlassian.
 - Added a Runs on Atlassian eligibility check (`examples/check-forge-eligibility.sh`) for every example in CI. If the check fails, the build fails too.
 - Renamed the example frontends' `vite.config.ts` to `vite.config.mts` (and updated their `prettier` scripts). The configs use ESM syntax (`import`, `import.meta.dirname`) but were loaded as CommonJS, which Vite 8 reports as unsupported by the upcoming `configLoader: 'native'` default; the `.mts` extension makes them proper ES modules without changing `"type"` in the example `package.json` files. No runtime or published-package changes.
 

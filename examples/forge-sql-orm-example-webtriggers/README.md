@@ -32,8 +32,11 @@ of each library trigger to an output key. Because the body is fixed, the reason 
 (for example `... is allowed only in DEVELOPMENT and STAGING environments (current: PRODUCTION)`)
 is not in the HTTP response; read it in the Forge logs (`forge logs -e <environment>`).
 
-The page shows the current environment and one button per trigger. Each button opens the trigger URL
-(`webTrigger.getUrl`) in a new browser tab, next to the expected result for the current environment.
+The page shows the current environment, the URL of each trigger (`webTrigger.getUrl`) and the expected
+result for the current environment. Each button tries to open the URL in a new browser tab. The
+manifest declares no external permissions on purpose (they could affect Runs on Atlassian
+eligibility), so the platform may block opening the link; then copy the URL from the table into a
+new tab.
 
 > **Do not rely on the guard in production.** The environment guard is a safety net, not a security
 > boundary. The `drop-migrations` and `drop-tables` triggers delete your data, so declare them in the
@@ -67,6 +70,5 @@ environments, HTTP 500 `{"status": "error"}` in `PRODUCTION`, with the guard mes
 
 - `src/index.ts`: handlers for the resolver and all web triggers (`clear-cache` needs the `cache` storage entity and the `storage:app` scope from `manifest.yml`)
 - `src/resolvers`: `getWebTriggers` returns the current environment and the trigger URLs
-- `src/frontend`: UI Kit page with the buttons (`router.open`, which needs the
-  `permissions.external.navigation` entry in `manifest.yml`)
+- `src/frontend`: UI Kit page with the trigger URLs and the buttons (`router.open`)
 - `src/migration`, `src/entities`: a single `users` table, so there is something to fetch and drop

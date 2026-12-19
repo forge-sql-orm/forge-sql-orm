@@ -39,5 +39,5 @@ web trigger (`invoke-schema-migration`). If the `users` table is missing (for ex
 
 ```bash
 forge deploy
-forge webtrigger -f runSchemaMigration   # pick the environment/site, then open the printed URL
+forge webtrigger -f applyMigrations      # pick the environment/site, then open the printed URL
 ```
