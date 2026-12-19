@@ -1483,6 +1483,8 @@ function:
     handler: index.handlerMigration
 ```
 
+> **Environment guard:** the development-only triggers (`dropSchemaMigrations`, `dropTableSchemaMigrations` and `fetchSchemaWebTrigger`, described below) run **only in the `DEVELOPMENT` and `STAGING` Forge environments**. In `PRODUCTION`, in any unknown environment, or when the app context is unavailable they return HTTP 500 and do nothing (fail closed). The same check is exported as `checkProductionEnvironment(functionName)` if you want to protect your own development-only handlers.
+
 ### 2. Drop Migrations Trigger
 
 ⚠️ **WARNING**: This trigger will permanently delete all data in the specified tables and clear the migrations history. This operation cannot be undone!
@@ -1494,6 +1496,8 @@ This trigger allows you to completely reset your database schema. It's useful fo
 - Resetting the database before applying new migrations
 
 **Important**: The trigger will drop all tables including migration.
+
+This trigger is blocked outside the `DEVELOPMENT` and `STAGING` environments (see the environment guard above).
 
 ```typescript
 // Example usage in your Forge app
@@ -1520,7 +1524,7 @@ function:
 
 ### 3. Fetch Schema Trigger
 
-⚠️ **DEVELOPMENT ONLY**: This trigger is designed for development environments only and should not be used in production.
+⚠️ **DEVELOPMENT AND STAGING ONLY**: This trigger is rejected unless the Forge environment is `DEVELOPMENT` or `STAGING` (it always fails in `PRODUCTION`).
 
 This trigger retrieves the current database schema from Atlassian Forge SQL and generates SQL statements that can be used to recreate the database structure. It's useful for:
 
@@ -1534,7 +1538,7 @@ This trigger retrieves the current database schema from Atlassian Forge SQL and 
 - This trigger exposes your database structure
 - It temporarily disables foreign key checks
 - It may expose sensitive table names and structures
-- Should only be used in development environments
+- Only runs in `DEVELOPMENT` and `STAGING` environments (enforced by the environment guard)
 
 ```typescript
 // Example usage in your Forge app

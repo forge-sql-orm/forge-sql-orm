@@ -8,6 +8,10 @@ preserved verbatim. The project follows [Semantic Versioning](https://semver.org
 
 ## [2.2.10] - NEXT_RELEASE
 
+🔒 Security
+
+- Development-only web triggers (`fetchSchemaWebTrigger`, `dropSchemaMigrations`, `dropTableSchemaMigrations`) now use an **allowlist** environment guard. They run only when the Forge environment type is exactly `DEVELOPMENT` or `STAGING`; `PRODUCTION`, any other/unknown environment type and a missing app context are rejected with HTTP 500 (fail closed). Previously only `PRODUCTION` was blocked, so an unknown environment type or an unavailable app context let these triggers run.
+
 🔧 Changes
 
 - Release workflow: the `npm publish --provenance` command now runs as its own workflow step (the packing and SBOM generation moved to `scripts/ci/pack-package.sh`, which no longer publishes). Behavior is unchanged (same tarball, same provenance, still idempotent on re-runs); the explicit step lets OpenSSF Scorecard's Packaging check recognize the npm publishing workflow. No runtime or published-package changes.

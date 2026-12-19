@@ -14,22 +14,23 @@ interface CreateTableRow {
 }
 
 /**
- * ⚠️ DEVELOPMENT ONLY WEB TRIGGER ⚠️
+ * ⚠️ DEVELOPMENT AND STAGING ONLY WEB TRIGGER ⚠️
  *
  * This web trigger retrieves the current database schema from Atlassian Forge SQL.
  * It generates SQL statements that can be used to recreate the database structure.
  *
- * @warning This trigger should ONLY be used in development environments. It:
+ * @warning This trigger should ONLY be used in DEVELOPMENT and STAGING environments. It:
  * - Exposes your database structure
  * - Disables foreign key checks temporarily
  * - Generates SQL that could potentially be used maliciously
  * - May expose sensitive table names and structures
  *
- * @note This function is automatically disabled in production environments and will return a 500 error if called.
+ * @note Uses an allowlist guard (`checkProductionEnvironment`): the function runs only when the Forge environment type is `DEVELOPMENT` or `STAGING`.
+ * In `PRODUCTION`, in any unknown environment, or when the app context is unavailable it returns a 500 error and does nothing.
  *
  * @returns {Promise<TriggerResponse<string>>} A response containing SQL statements to recreate the database schema
  * - On success: Returns 200 status with SQL statements
- * - On failure: Returns 500 status with error message (including when called in production)
+ * - On failure: Returns 500 status with error message (including when called outside DEVELOPMENT and STAGING)
  *
  * @example
  * ```typescript
