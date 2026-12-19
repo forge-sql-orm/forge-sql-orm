@@ -11,9 +11,9 @@ import { getTables } from "../core";
 import { extractSqlErrorMessage } from "../utils/errorUtils";
 
 /**
- * ⚠️ DEVELOPMENT ONLY WEB TRIGGER ⚠️
+ * ⚠️ DEVELOPMENT AND STAGING ONLY WEB TRIGGER ⚠️
  *
- * This web trigger is designed for development environments only and will permanently delete all data in the specified tables and sequences.
+ * This web trigger is designed for DEVELOPMENT and STAGING environments only and will permanently delete all data in the specified tables and sequences.
  * It generates and executes SQL statements to drop tables, their associated constraints, and sequences.
  *
  * @warning This trigger should NEVER be used in production environments because:
@@ -22,15 +22,16 @@ import { extractSqlErrorMessage } from "../utils/errorUtils";
  * - It may affect application functionality
  * - It could lead to data loss and system instability
  *
- * @note This function is automatically disabled in production environments and will return a 500 error if called.
+ * @note Uses an allowlist guard (`checkProductionEnvironment`): the function runs only when the Forge environment type is `DEVELOPMENT` or `STAGING`.
+ * In `PRODUCTION`, in any unknown environment, or when the app context is unavailable it returns a 500 error and does nothing.
  *
  * @returns {Promise<TriggerResponse<string>>} A response containing:
  * - On success: 200 status with warning message about permanent deletion of tables and sequences
- * - On failure: 500 status with error message (including when called in production)
+ * - On failure: 500 status with error message (including when called outside DEVELOPMENT and STAGING)
  *
  * @example
  * ```typescript
- * // Example usage in development only
+ * // Example usage in DEVELOPMENT or STAGING only
  * await dropSchemaMigrations();
  * // ⚠️ Warning: This will permanently delete all data in users and orders tables and their sequences
  * ```

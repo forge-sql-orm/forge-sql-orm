@@ -1,0 +1,127 @@
+permissions:
+  scopes:
+    - "storage:app"
+modules:
+  jira:globalPage:
+    - key: forge-sql-orm-webtriggers-global-page
+      resource: main
+      resolver:
+        function: resolver
+      render: native
+      title: Forge SQL ORM web triggers check
+  trigger:
+    - key: post-install-schema-migration
+      function: runSchemaMigration
+      events:
+        - avi:forge:installed:app
+  webtrigger:
+    - key: apply-migrations
+      function: applyMigrations
+      urlFormat: v2
+      response:
+        type: static
+        outputs:
+          - key: ok
+            statusCode: 200
+            contentType: application/json
+            body: '{"status": "ok"}'
+          - key: error
+            statusCode: 500
+            contentType: application/json
+            body: '{"status": "error"}'
+    - key: slow-query
+      function: slowQuery
+      urlFormat: v2
+      response:
+        type: static
+        outputs:
+          - key: ok
+            statusCode: 200
+            contentType: application/json
+            body: '{"status": "ok"}'
+          - key: error
+            statusCode: 500
+            contentType: application/json
+            body: '{"status": "error"}'
+    - key: clear-cache
+      function: clearCache
+      urlFormat: v2
+      response:
+        type: static
+        outputs:
+          - key: ok
+            statusCode: 200
+            contentType: application/json
+            body: '{"status": "ok"}'
+          - key: error
+            statusCode: 500
+            contentType: application/json
+            body: '{"status": "error"}'
+    # DEVELOPMENT ONLY: drop-migrations and drop-tables delete data. They are declared here only to
+    # demonstrate the environment guard; do not ship them to production and do not rely on the guard.
+    - key: drop-migrations
+      function: dropMigrations
+      urlFormat: v2
+      response:
+        type: static
+        outputs:
+          - key: ok
+            statusCode: 200
+            contentType: application/json
+            body: '{"status": "ok"}'
+          - key: error
+            statusCode: 500
+            contentType: application/json
+            body: '{"status": "error"}'
+    - key: drop-tables
+      function: dropTables
+      urlFormat: v2
+      response:
+        type: static
+        outputs:
+          - key: ok
+            statusCode: 200
+            contentType: application/json
+            body: '{"status": "ok"}'
+          - key: error
+            statusCode: 500
+            contentType: application/json
+            body: '{"status": "error"}'
+  sql:
+    - key: main
+      engine: mysql
+  function:
+    - key: resolver
+      handler: index.handler
+    - key: runSchemaMigration
+      handler: index.handlerMigration
+    - key: applyMigrations
+      handler: index.applyMigrations
+    - key: dropMigrations
+      handler: index.dropMigrations
+    - key: dropTables
+      handler: index.dropTables
+    - key: slowQuery
+      handler: index.slowQuery
+    - key: clearCache
+      handler: index.clearCache
+resources:
+  - key: main
+    path: src/frontend/index.tsx
+app:
+  runtime:
+    name: nodejs24.x
+  id: ari:cloud:ecosystem::app/808f4542-a7e1-49bf-a5ff-38fd371a5e1f
+  storage:
+    entities:
+      - name: cache
+        attributes:
+          sql:
+            type: string
+          expiration:
+            type: integer
+          data:
+            type: string
+        indexes:
+          - sql
+          - expiration

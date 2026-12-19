@@ -184,6 +184,7 @@ jobs:
           - { dir: forge-sql-orm-example-ui-kit }
           - { dir: forge-sql-orm-example-nodenext-ts }
           - { dir: forge-sql-orm-example-nodenext-js }
+          - { dir: forge-sql-orm-example-webtriggers }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -259,6 +260,16 @@ jobs:
           done
           echo "forge deploy failed after 2 attempts"
           exit 1
+
+      # The deployed app must stay eligible for the Runs on Atlassian program.
+      - name: Forge Eligibility - Runs on Atlassian (${{ env.FORGE_ENV }})
+        if: github.actor != 'dependabot[bot]'
+        env:
+          FORGE_EMAIL: ${{ secrets.FORGE_EMAIL }}
+          FORGE_API_TOKEN: ${{ secrets.FORGE_API_TOKEN }}
+        run: |
+          cd "examples/${{ matrix.dir }}"
+          ../check-forge-eligibility.sh -e "$FORGE_ENV"
       # Existing install on this site+environment -> --upgrade; otherwise a
       # fresh install. The install list is parsed inline with Node.js.
       # One retry (re-evaluated each attempt) for transient Atlassian failures.
