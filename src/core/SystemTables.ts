@@ -523,6 +523,16 @@ export const informationSchemaColumns = informationSchema.table("COLUMNS", {
 });
 
 /**
+ * INFORMATION_SCHEMA.TABLES: one row per table. `TIDB_ROW_ID_SHARDING_INFO` reports the
+ * AUTO_RANDOM settings of the table, for example `PK_AUTO_RANDOM_BITS=5`.
+ */
+export const informationSchemaTables = informationSchema.table("TABLES", {
+  tableSchema: varchar("TABLE_SCHEMA", { length: 64 }).notNull(),
+  tableName: varchar("TABLE_NAME", { length: 64 }).notNull(),
+  tidbRowIdShardingInfo: varchar("TIDB_ROW_ID_SHARDING_INFO", { length: 255 }),
+});
+
+/**
  * INFORMATION_SCHEMA.STATISTICS: one row per column of every index (the primary key is the index `PRIMARY`).
  */
 export const informationSchemaStatistics = informationSchema.table("STATISTICS", {
