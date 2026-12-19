@@ -26,7 +26,7 @@
   "devDependencies": {
     "@types/node": "^26.6.12",
     "forge-sql-orm-cli": "^2.2.9",
-    "knip": "^6.56.2",
+    "knip": "^6.57.0",
     "mysql2": "^3.27.0",
     "typescript": "^6.0.3"
   },
