@@ -14,3 +14,7 @@
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+
+# downloaded by `npm run models:download` (see scripts/download-models.mjs)
+/public/models/
+/public/wasm/

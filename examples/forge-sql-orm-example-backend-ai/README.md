@@ -160,7 +160,17 @@ cd examples/forge-sql-orm-example-backend-ai
 npm install
 ```
 
-### 2) Install and build frontend
+### 2) Download the AI models
+
+The ONNX models are **not stored in git**. Download them (with their tokenizer/config metadata) from Hugging Face into `models/`:
+
+```sh
+npm run models:download          # add `-- --force` to re-download existing files
+```
+
+See [Bundled models](#bundled-models) for the sources. This must be done before `forge deploy` / `forge tunnel`, because `manifest.yml` → `extraFiles` packages `models/**/*`.
+
+### 3) Install and build frontend
 
 ```sh
 cd static/forge-orm-example
@@ -168,9 +178,9 @@ npm install
 npm run build
 ```
 
-### 3) Build ai-lib (see [ai-lib build, runtime architecture, and deploy vs tunnel](#ai-lib-build-runtime-architecture-and-deploy-vs-tunnel))
+### 4) Build ai-lib (see [ai-lib build, runtime architecture, and deploy vs tunnel](#ai-lib-build-runtime-architecture-and-deploy-vs-tunnel))
 
-### 4) Deploy and install app
+### 5) Deploy and install app
 
 ```sh
 cd ..
@@ -190,7 +200,14 @@ If dimensions do not match, insert/search will fail at DB level.
 
 ### Bundled models
 
-Both models are shipped under `models/` and loaded at runtime (see `manifest.yml` → `extraFiles`). Rebuild `ai-lib` for your target architecture before deploy; see [ai-lib build](#ai-lib-build-runtime-architecture-and-deploy-vs-tunnel).
+Both models are downloaded by [`scripts/download-models.mjs`](./scripts/download-models.mjs) (`npm run models:download`) into `models/` (git-ignored) and loaded at runtime (see `manifest.yml` → `extraFiles`). The latest `main` revision of each Hugging Face repository is fetched, including `config.json`, `tokenizer.json`, `tokenizer_config.json` and `special_tokens_map.json`:
+
+| Local directory                | Hugging Face repository                                                                             | Remote model file (saved as `onnx/model.onnx`) |
+| ------------------------------ | --------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| `models/all-MiniLM-L6-v2`      | [`Xenova/all-MiniLM-L6-v2`](https://huggingface.co/Xenova/all-MiniLM-L6-v2)                         | `onnx/model_quantized.onnx`                    |
+| `models/ms-marco-MiniLM-L6-v2` | [`cross-encoder/ms-marco-MiniLM-L6-v2`](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L6-v2) | `onnx/model_qint8_arm64.onnx`                  |
+
+Set `HF_ENDPOINT` to use a Hugging Face mirror. If a model upstream changes its output dimension, update the `embedding` column dimension as described in [Vector dimension](#vector-dimension). Rebuild `ai-lib` for your target architecture before deploy; see [ai-lib build](#ai-lib-build-runtime-architecture-and-deploy-vs-tunnel).
 
 ## How to use in UI
 

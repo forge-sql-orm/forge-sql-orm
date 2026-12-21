@@ -23,10 +23,13 @@
     "vite": "^8.4.4"
   },
   "scripts": {
+    "models:download": "node scripts/download-models.mjs",
+    "prebuild": "npm run models:download",
     "build": "vite build",
     "build:husky": "vite build",
-    "build:deploy": "vite build && cd .. && ./deploy.sh ",
+    "build:deploy": "npm run models:download && vite build && cd .. && ./deploy.sh ",
     "build:tunnel": "cd .. && forge tunnel",
+    "prestart": "npm run models:download",
     "start": "PORT=3099 vite serve",
     "prettier": "prettier src vite.config.mts --write",
     "knip": "knip"

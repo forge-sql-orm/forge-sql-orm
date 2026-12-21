@@ -50,3 +50,6 @@ Thumbs.db
 
 
 /.forge/
+
+# downloaded by `npm run models:download` (see scripts/download-models.mjs)
+/models/
