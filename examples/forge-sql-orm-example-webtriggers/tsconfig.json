@@ -1,6 +1,12 @@
 {
   "include": ["./src"],
   "compilerOptions": {
+    "paths": {
+      "drizzle-orm": ["../../node_modules/drizzle-orm/index.d.ts"],
+      "drizzle-orm/*": ["../../node_modules/drizzle-orm/*.d.ts"],
+      "@forge/sql": ["../../node_modules/@forge/sql/out/index.d.ts"],
+      "@forge/sql/*": ["../../node_modules/@forge/sql/*"]
+    },
     "target": "ESNext",
     "jsx": "react",
     "module": "nodenext",

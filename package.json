@@ -1,6 +1,6 @@
 {
   "name": "forge-sql-orm",
-  "version": "2.2.9",
+  "version": "3.0.0-rc",
   "description": "Drizzle ORM integration for Atlassian @forge/sql. Custom driver, schema migration, local in-memory cache, optimistic locking, and query analysis. Use forge-sql-orm-extra for @forge/kvs global cache and Rovo.",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -35,7 +35,6 @@
     "drizzle-driver",
     "drizzle-custom-driver",
     "orm",
-    "rovo",
     "database"
   ],
   "devDependencies": {
@@ -87,7 +86,7 @@
   "peerDependencies": {
     "@forge/events": "^3.0.13",
     "@forge/sql": "^4.0.13",
-    "drizzle-orm": "^0.45.4"
+    "drizzle-orm": "rc"
   },
   "peerDependenciesMeta": {
     "@forge/events": {

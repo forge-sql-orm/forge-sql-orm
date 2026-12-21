@@ -18,7 +18,7 @@
     "prettier": "^3.10.3",
     "prettier-plugin-pkg": "^0.22.1",
     "typescript": "^7.1.2",
-    "vite": "^8.4.4"
+    "vite": "^8.4.5"
   },
   "scripts": {
     "build": "vite build",
@@ -45,8 +45,6 @@
     "parse-url": "npm:parse-url@latest",
     "gry": "npm:gry@latest",
     "got": "npm:got@latest",
-    "prosemirror-view": "npm:prosemirror-view@latest",
-    "minimatch": "npm:minimatch@latest",
-    "glob": "npm:glob@latest"
+    "prosemirror-view": "npm:prosemirror-view@latest"
   }
 }
