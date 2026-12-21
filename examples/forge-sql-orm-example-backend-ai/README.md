@@ -200,7 +200,7 @@ If dimensions do not match, insert/search will fail at DB level.
 
 ### Bundled models
 
-Both models are downloaded by [`scripts/download-models.mjs`](./scripts/download-models.mjs) (`npm run models:download`) into `models/` (git-ignored) and loaded at runtime (see `manifest.yml` → `extraFiles`). The latest `main` revision of each Hugging Face repository is fetched, including `config.json`, `tokenizer.json`, `tokenizer_config.json` and `special_tokens_map.json`:
+Both models are downloaded by [`scripts/download-backend-ai-models.mjs`](../../scripts/download-backend-ai-models.mjs) (`npm run models:download`) into `models/` (git-ignored) and loaded at runtime (see `manifest.yml` → `extraFiles`). The latest `main` revision of each Hugging Face repository is fetched, including `config.json`, `tokenizer.json`, `tokenizer_config.json` and `special_tokens_map.json`:
 
 | Local directory                | Hugging Face repository                                                                             | Remote model file (saved as `onnx/model.onnx`) |
 | ------------------------------ | --------------------------------------------------------------------------------------------------- | ---------------------------------------------- |

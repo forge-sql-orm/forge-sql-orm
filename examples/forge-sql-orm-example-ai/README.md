@@ -54,7 +54,7 @@ npm install
 npm run build
 ```
 
-`npm run build` (and `npm start`) first runs `npm run models:download` ([`scripts/download-models.mjs`](./static/forge-orm-example/scripts/download-models.mjs)), because the model and ONNX runtime binaries are **not stored in git**. It prepares, in `static/forge-orm-example/public/` (git-ignored):
+`npm run build` (and `npm start`) first runs `npm run models:download` ([`scripts/download-ai-models.mjs`](../../scripts/download-ai-models.mjs)), because the model and ONNX runtime binaries are **not stored in git**. It prepares, in `static/forge-orm-example/public/` (git-ignored):
 
 - `models/all-MiniLM-L6-v2` — the latest model `onnx/model_quantized.onnx` plus tokenizer/config metadata (`config.json`, `tokenizer.json`, `tokenizer_config.json`, `special_tokens_map.json`, `vocab.txt`) from [`Xenova/all-MiniLM-L6-v2`](https://huggingface.co/Xenova/all-MiniLM-L6-v2) on Hugging Face;
 - `wasm/` — the ONNX runtime, copied from the installed `node_modules/onnxruntime-web`, so it always matches `@huggingface/transformers`.

@@ -12,7 +12,7 @@
     "minisearch": "^7.2.0"
   },
   "scripts": {
-    "models:download": "node scripts/download-models.mjs",
+    "models:download": "node ../../scripts/download-backend-ai-models.mjs",
     "build:ci": "tsc --target esnext --project tsconfig.json --ignoreDeprecations 6.0 --outDir dist && rm -rf dist",
     "forge:debug": "forge tunnel -d -f index.handler",
     "build:husky": "tsc --project tsconfig.json  --outDir ./dist && rm -rf ./dist",

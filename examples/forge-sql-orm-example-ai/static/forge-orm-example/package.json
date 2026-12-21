@@ -23,7 +23,7 @@
     "vite": "^8.4.4"
   },
   "scripts": {
-    "models:download": "node scripts/download-models.mjs",
+    "models:download": "node ../../../../scripts/download-ai-models.mjs",
     "prebuild": "npm run models:download",
     "build": "vite build",
     "build:husky": "vite build",
