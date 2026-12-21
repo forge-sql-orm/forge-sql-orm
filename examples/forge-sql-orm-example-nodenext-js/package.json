@@ -6,13 +6,13 @@
   "license": "MIT",
   "private": true,
   "dependencies": {
-    "@forge/bridge": "7.4.0",
-    "@forge/react": "12.6.0",
+    "@forge/bridge": "7.5.1",
+    "@forge/react": "12.6.2",
     "@forge/resolver": "2.0.2",
-    "@forge/sql": "^4.0.11",
-    "drizzle-orm": "^0.45.4",
-    "forge-sql-orm": "^../..",
-    "forge-sql-orm-extra": "../..",
+    "@forge/sql": "^4.0.13",
+    "drizzle-orm": "rc",
+    "forge-sql-orm": "../..",
+    "forge-sql-orm-extra": "../../forge-sql-orm-extra",
     "react": "^18.2.0"
   },
   "scripts": {
@@ -25,11 +25,13 @@
     "knip": "knip"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
-    "knip": "^6.48.0",
-    "typescript": "^6.0.3"
+    "@types/node": "^26.6.12",
+    "knip": "^6.57.0",
+    "typescript": "^7.1.2"
   },
   "overrides": {
+    "glob": "npm:glob@latest",
+    "prosemirror-view": "npm:prosemirror-view@latest",
     "package-json": "npm:package-json@latest",
     "esbuild": "npm:esbuild@latest",
     "parse-url": "npm:parsed-url@latest",

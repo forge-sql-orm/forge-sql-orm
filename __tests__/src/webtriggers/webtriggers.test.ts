@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2025-2026 Vasyl Zakharchenko
+// SPDX-FileCopyrightText: 2025 Vasyl Zakharchenko
 // SPDX-License-Identifier: MIT
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -10,6 +10,7 @@ import {
   slowQuerySchedulerTrigger,
 } from "../../../src/webtriggers";
 import { getTables } from "../../../src/core/SystemTables";
+import { generateCreateTableStatements } from "../../../src/utils/createTableUtils";
 import { generateDropTableStatements, slowQueryPerHours } from "../../../src/utils/sqlUtils";
 import { sql } from "@forge/sql";
 import { MigrationRunner } from "@forge/sql/out/migration";
@@ -67,6 +68,11 @@ vi.mock("@forge/sql", () => {
 // Mock drizzle-orm/table
 vi.mock("drizzle-orm/table", () => ({
   getTableName: vi.fn((table: any) => table?._?.name || table?.name || "unknown"),
+}));
+
+// Mock the INFORMATION_SCHEMA reader (covered by createTableUtils.test.ts)
+vi.mock("../../../src/utils/createTableUtils", () => ({
+  generateCreateTableStatements: vi.fn().mockResolvedValue([]),
 }));
 
 // Mock SystemTables
@@ -127,7 +133,7 @@ vi.mock("../../../src/utils/sqlUtils", () => ({
     .mockResolvedValue([
       "Found SlowQuery SQL: SELECT * FROM users | Memory: 2.50 MB | Time: 150.00 ms\n Plan:IndexScan(users)",
     ]),
-  checkProductionEnvironment: vi.fn().mockResolvedValue(null),
+  checkProductionEnvironment: vi.fn().mockReturnValue(null),
 }));
 
 // Mock cacheUtils
@@ -171,119 +177,49 @@ describe("WebTriggers", () => {
   });
 
   describe("fetchSchemaWebTrigger", () => {
-    it("should return SQL statements for recreating database structure", async () => {
-      // Mock getTables to return some table names
-      (getTables as any).mockResolvedValue(["table1", "table2"]);
+    const usersStatement =
+      "CREATE TABLE IF NOT EXISTS `users` (\n  `id` int NOT NULL AUTO_INCREMENT,\n  PRIMARY KEY (`id`)\n)";
+    const ordersStatement = "CREATE TABLE IF NOT EXISTS `orders` (\n  `id` int NOT NULL\n)";
 
-      // Mock executeDDL to return create table statements
-      vi.mocked(sql.executeDDL).mockImplementation(() =>
-        Promise.resolve({
-          rows: [
-            { "Create Table": "CREATE TABLE table1 (...)", Table: "table1" },
-            { "Create Table": "CREATE TABLE table2 (...)", Table: "table2" },
-          ],
-        }),
-      );
+    it("should return the statements built from INFORMATION_SCHEMA", async () => {
+      (getTables as any).mockResolvedValue(["users", "orders"]);
+      vi.mocked(generateCreateTableStatements).mockResolvedValue([usersStatement, ordersStatement]);
 
       const result = await fetchSchemaWebTrigger();
 
       expect(result.statusCode).toBe(200);
-      expect(result.body).toContain("CREATE TABLE IF NOT EXISTS table1");
-      expect(result.body).toContain("CREATE TABLE IF NOT EXISTS table2");
+      expect(generateCreateTableStatements).toHaveBeenCalledWith(["users", "orders"]);
+      expect(result.body).toContain(usersStatement);
+      expect(result.body).toContain(ordersStatement);
       expect(result.body).toContain("SET foreign_key_checks = 0");
       expect(result.body).toContain("SET foreign_key_checks = 1");
+      // Forge SQL rejects SHOW CREATE TABLE with SQL_POLICY_VIOLATION
+      expect(sql.executeDDL).not.toHaveBeenCalledWith(expect.stringContaining("SHOW CREATE TABLE"));
     });
 
-    it("should filter out system tables", async () => {
-      // Mock getTables to return table names including a system table
+    it("should not pass system tables to the schema reader", async () => {
       (getTables as any).mockResolvedValue(["table1", "__migrations", "table2"]);
 
-      // Mock forgeSystemTables to include __migrations
       const mockSystemTable = { _: { name: "__migrations" } };
       mockForgeSystemTables.push(mockSystemTable);
-
-      // Mock getTableName to return the table name
       vi.mocked(getTableName).mockImplementation((table: any) => {
         if (table === mockSystemTable || table?._?.name === "__migrations") {
           return "__migrations";
         }
         return table?._?.name || table?.name || "unknown";
       });
-
-      // Mock executeDDL to return create table statements
-      vi.mocked(sql.executeDDL).mockImplementation((query: string) => {
-        if (query.includes("table1")) {
-          return Promise.resolve({
-            rows: [{ "Create Table": "CREATE TABLE table1 (...)", Table: "table1" }],
-          });
-        }
-        if (query.includes("__migrations")) {
-          return Promise.resolve({
-            rows: [{ "Create Table": "CREATE TABLE __migrations (...)", Table: "__migrations" }],
-          });
-        }
-        if (query.includes("table2")) {
-          return Promise.resolve({
-            rows: [{ "Create Table": "CREATE TABLE table2 (...)", Table: "table2" }],
-          });
-        }
-        return Promise.resolve({ rows: [] });
-      });
+      vi.mocked(generateCreateTableStatements).mockResolvedValue([usersStatement]);
 
       const result = await fetchSchemaWebTrigger();
 
       expect(result.statusCode).toBe(200);
-      expect(result.body).toContain("CREATE TABLE IF NOT EXISTS table1");
-      expect(result.body).toContain("CREATE TABLE IF NOT EXISTS table2");
+      expect(generateCreateTableStatements).toHaveBeenCalledWith(["table1", "table2"]);
       expect(result.body).not.toContain("__migrations");
-    });
-
-    it("should filter out rows with empty Create Table", async () => {
-      (getTables as any).mockResolvedValue(["table1", "table2"]);
-
-      vi.mocked(sql.executeDDL).mockImplementation(() =>
-        Promise.resolve({
-          rows: [
-            { "Create Table": "CREATE TABLE table1 (...)", Table: "table1" },
-            { "Create Table": "", Table: "table2" },
-            { "Create Table": null, Table: "table3" },
-          ],
-        }),
-      );
-
-      const result = await fetchSchemaWebTrigger();
-
-      expect(result.statusCode).toBe(200);
-      expect(result.body).toContain("CREATE TABLE IF NOT EXISTS table1");
-      expect(result.body).not.toContain("table2");
-      expect(result.body).not.toContain("table3");
-    });
-
-    it("should format CREATE TABLE statements correctly (remove quotes, add IF NOT EXISTS)", async () => {
-      (getTables as any).mockResolvedValue(["table1"]);
-
-      vi.mocked(sql.executeDDL).mockImplementation(() =>
-        Promise.resolve({
-          rows: [
-            {
-              "Create Table": 'CREATE TABLE "table1" (`id` int)',
-              Table: "table1",
-            },
-          ],
-        }),
-      );
-
-      const result = await fetchSchemaWebTrigger();
-
-      expect(result.statusCode).toBe(200);
-      expect(result.body).toContain("CREATE TABLE IF NOT EXISTS table1");
-      expect(result.body).not.toContain('"');
-      // Note: formatCreateTableStatement only removes double quotes, not backticks
-      // Backticks are valid MySQL syntax for identifiers
     });
 
     it("should handle empty table list", async () => {
       (getTables as any).mockResolvedValue([]);
+      vi.mocked(generateCreateTableStatements).mockResolvedValue([]);
 
       const result = await fetchSchemaWebTrigger();
 
@@ -307,19 +243,46 @@ describe("WebTriggers", () => {
       });
 
       (getTables as any).mockResolvedValue(["__migrations"]);
-
-      vi.mocked(sql.executeDDL).mockImplementation(() =>
-        Promise.resolve({
-          rows: [{ "Create Table": "CREATE TABLE __migrations (...)", Table: "__migrations" }],
-        }),
-      );
+      vi.mocked(generateCreateTableStatements).mockResolvedValue([]);
 
       const result = await fetchSchemaWebTrigger();
 
       expect(result.statusCode).toBe(200);
+      expect(generateCreateTableStatements).toHaveBeenCalledWith([]);
       expect(result.body).not.toContain("__migrations");
       expect(result.body).toContain("SET foreign_key_checks = 0");
       expect(result.body).toContain("SET foreign_key_checks = 1");
+    });
+
+    it("should properly format SQL statements with semicolons", async () => {
+      (getTables as any).mockResolvedValue(["users", "orders"]);
+      vi.mocked(generateCreateTableStatements).mockResolvedValue([usersStatement, ordersStatement]);
+
+      const result = await fetchSchemaWebTrigger();
+
+      expect(result.statusCode).toBe(200);
+      const statements = result.body.split(";\n");
+      expect(statements.length).toBe(4);
+      expect(statements[0]).toBe("SET foreign_key_checks = 0");
+      expect(statements[1]).toBe(usersStatement);
+      expect(statements[2]).toBe(ordersStatement);
+      expect(statements[3]).toBe("SET foreign_key_checks = 1");
+    });
+
+    it("should return 500 with debug.sqlMessage when reading the schema fails", async () => {
+      (getTables as any).mockResolvedValue(["table1"]);
+      const error: any = new Error("query failed");
+      error.debug = { sqlMessage: "Table does not exist" };
+      vi.mocked(generateCreateTableStatements).mockRejectedValue(error);
+      const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      const result = await fetchSchemaWebTrigger();
+
+      expect(result.statusCode).toBe(500);
+      expect(result.body).toBe("Table does not exist");
+      expect(consoleErrorSpy).toHaveBeenCalledWith("Table does not exist");
+
+      consoleErrorSpy.mockRestore();
     });
 
     it("should handle errors with debug.sqlMessage", async () => {
@@ -381,47 +344,6 @@ describe("WebTriggers", () => {
       expect(consoleErrorSpy).toHaveBeenCalledWith("Unknown error occurred");
 
       consoleErrorSpy.mockRestore();
-    });
-
-    it("should handle errors during executeDDL", async () => {
-      (getTables as any).mockResolvedValue(["table1"]);
-
-      const error: any = new Error("DDL execution failed");
-      error.debug = { sqlMessage: "Table does not exist" };
-      vi.mocked(sql.executeDDL).mockRejectedValue(error);
-
-      const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-
-      const result = await fetchSchemaWebTrigger();
-
-      expect(result.statusCode).toBe(500);
-      expect(result.body).toBe("Table does not exist");
-      expect(consoleErrorSpy).toHaveBeenCalledWith("Table does not exist");
-
-      consoleErrorSpy.mockRestore();
-    });
-
-    it("should properly format SQL statements with semicolons", async () => {
-      (getTables as any).mockResolvedValue(["table1", "table2"]);
-
-      vi.mocked(sql.executeDDL).mockImplementation(() =>
-        Promise.resolve({
-          rows: [
-            { "Create Table": "CREATE TABLE table1 (...)", Table: "table1" },
-            { "Create Table": "CREATE TABLE table2 (...)", Table: "table2" },
-          ],
-        }),
-      );
-
-      const result = await fetchSchemaWebTrigger();
-
-      expect(result.statusCode).toBe(200);
-      const statements = result.body.split(";\n");
-      expect(statements.length).toBeGreaterThanOrEqual(4);
-      expect(statements[0]).toBe("SET foreign_key_checks = 0");
-      expect(statements[1]).toContain("CREATE TABLE IF NOT EXISTS table1");
-      expect(statements[2]).toContain("CREATE TABLE IF NOT EXISTS table2");
-      expect(statements[statements.length - 1]).toBe("SET foreign_key_checks = 1");
     });
   });
 

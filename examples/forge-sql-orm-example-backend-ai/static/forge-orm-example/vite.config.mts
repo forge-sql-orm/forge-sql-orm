@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2025-2026 Vasyl Zakharchenko
+// SPDX-FileCopyrightText: 2025 Vasyl Zakharchenko
 // SPDX-License-Identifier: MIT
 
 import { ConfigEnv, defineConfig, UserConfig } from "vite";
@@ -47,6 +47,13 @@ export default defineConfig(async (env: ConfigEnv): Promise<UserConfig> => {
     },
     server: {
       port: 3099,
+      fs: {
+        allow: [".."],
+        strict: false,
+      },
+    },
+    optimizeDeps: {
+      exclude: ["@huggingface/transformers"],
     },
     build: {
       outDir: buildPath,

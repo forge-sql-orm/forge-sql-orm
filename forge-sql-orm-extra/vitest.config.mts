@@ -2,6 +2,12 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
+    server: {
+      deps: {
+        // forge-sql-orm is linked from the repo root (symlink), so Vitest would inline its CJS dist
+        external: [/forge-sql-orm\/dist\//],
+      },
+    },
     globals: true,
     mockReset: true,
     coverage: {

@@ -6,7 +6,63 @@ preserved verbatim. The project follows [Semantic Versioning](https://semver.org
 
 > See also: [GitHub Releases](https://github.com/forge-sql-orm/forge-sql-orm/releases).
 
-## [2.2.7] - NEXRELEASE
+## [2.2.10] - NEXT_RELEASE
+
+🔒 Security
+
+- The environment check of the development-only web triggers (`fetchSchemaWebTrigger`, `dropSchemaMigrations`, `dropTableSchemaMigrations`) is stricter: they now work only in the `DEVELOPMENT` and `STAGING` environments. Before, only `PRODUCTION` was blocked. In any other environment, or if the environment is unknown, they return HTTP 500. Do not rely on this check in production: use the drop triggers in development builds only.
+
+🔧 Changes
+
+- `fetchSchemaWebTrigger` no longer uses `SHOW CREATE TABLE`, which Forge SQL rejects with `SQL_POLICY_VIOLATION`. The `CREATE TABLE` statements are now built from `INFORMATION_SCHEMA` (columns, primary key, indexes and foreign keys) with Drizzle queries. New Drizzle models `informationSchemaColumns`, `informationSchemaStatistics`, `informationSchemaKeyColumnUsage` and `informationSchemaReferentialConstraints` are added to `SystemTables`. Table options and column-level collation (charset, collation) are not included, and indexes with an expression are skipped.
+- Release workflow: the `npm publish --provenance` command now runs as its own workflow step (the packing and SBOM generation moved to `scripts/ci/pack-package.sh`, which no longer publishes). Behavior is unchanged (same tarball, same provenance, still idempotent on re-runs); the explicit step lets OpenSSF Scorecard's Packaging check recognize the npm publishing workflow. No runtime or published-package changes.
+
+🧹 Examples
+
+- New example [`forge-sql-orm-example-webtriggers`](examples/forge-sql-orm-example-webtriggers): all web triggers as static web triggers (Runs on Atlassian), with a page that shows each trigger URL and the expected result for the current environment. `fetchSchemaWebTrigger` returns data, so it cannot be static: the example calls it from a resolver and shows the schema on the page. The example is built and deployed in CI and updated by `autoupdate.sh`.
+- `forge-sql-orm-example-nodenext-js`: the web trigger is now a static web trigger (`response.type: static`), so the example is eligible for Runs on Atlassian.
+- Added a Runs on Atlassian eligibility check (`examples/check-forge-eligibility.sh`) for every example in CI. If the check fails, the build fails too.
+- Renamed the example frontends' `vite.config.ts` to `vite.config.mts` (and updated their `prettier` scripts). The configs use ESM syntax (`import`, `import.meta.dirname`) but were loaded as CommonJS, which Vite 8 reports as unsupported by the upcoming `configLoader: 'native'` default; the `.mts` extension makes them proper ES modules without changing `"type"` in the example `package.json` files. No runtime or published-package changes.
+
+📦 Dependency Updates
+
+Updated npm dependencies to their latest versions to improve compatibility, security, and overall maintenance stability.
+
+## [2.2.9] - 17.12.2026
+
+🔒 Security
+
+- Reworked `SECURITY.md`:
+  - **Scope** is now explicit. Out of scope: vulnerabilities in third-party dependencies (such as `drizzle-orm` and `@forge/sql`; report them to their maintainers), misuse of raw / trusted-input APIs with untrusted input (`executeRawSQL`, `sql.raw`, documented trusted SQL fragments), Forge KVS platform behavior (expired cache entries are not evicted immediately: every cache read checks expiry, real eviction follows the Forge KVS documentation), and the demo applications in `examples/`. Bugs in the library's own handling of parameterized values remain in scope.
+  - **Reporting:** GitHub private vulnerability reporting is now the preferred channel (email remains available), and the report guidance asks for a proof of concept and a suggested fix, which are strongly appreciated and speed up the resolution.
+  - **Pledge:** the 48-hour acknowledgement is a best-effort target, since the project has a single maintainer, and reporters of confirmed vulnerabilities are credited (with their consent) in release notes, the CHANGELOG and the GitHub Security Advisory.
+
+🔧 Changes
+
+- `@forge/events` is now an optional **peer** dependency (`peerDependenciesMeta.optional`) instead of an `optionalDependency`, and it is loaded lazily (`import("@forge/events")`) only when `asyncQueueName` is used. Previously it was installed with the package but imported at module load, so it behaved as a regular dependency. Projects that use async query-degradation analysis (`asyncQueueName`, `printDegradationQueriesConsumer`) must now install `@forge/events` themselves (`npm install @forge/events -S`); if it cannot be loaded, the analysis falls back to synchronous execution with a warning. Other users no longer get it installed.
+- Removed the unused `ts-node` dev dependency (with its `tsconfig.json` section), the dead `generate:models` script (its `scripts/generate-models.ts` no longer exists) and the obsolete husky v4 `husky.hooks` block in `package.json` (husky 9 uses `.husky/pre-commit`). No runtime or published-package changes.
+- Added a one-click release workflow (`.github/workflows/release.yml`, run manually with the version as input; see `RELEASING.md`). It bumps the versions and `CHANGELOG.md` on a `release/<version>` branch, publishes `forge-sql-orm`, `forge-sql-orm-cli` and `forge-sql-orm-extra` to npmjs.com with [provenance](https://docs.npmjs.com/generating-provenance-statements) via npm trusted publishing (GitHub OIDC, no long-lived npm token), builds `forge-sql-orm-cli` / `forge-sql-orm-extra` against the just-published core, creates the GitHub release with notes from `CHANGELOG.md` and attaches the npm tarballs, SPDX and CycloneDX SBOMs (`npm sbom`), `SHA256SUMS.txt` and keyless Sigstore signatures (`*.sigstore.json`), and opens a pull request with the version bump. The publishing jobs run in the protected `npm-publish` GitHub environment. Pre-releases are published to the `next` dist-tag, leave `CHANGELOG.md` untouched and get a short "release candidate of X.Y.Z" GitHub release note. No runtime or published-package changes.
+- `forge-sql-orm-extra`: added the missing `@types/luxon` dev dependency. The package only compiled when the repository root `node_modules` happened to be present (types were resolved from there); it now builds standalone, as the release workflow does. No runtime or published-package changes.
+
+🧹 Examples
+
+- Renamed the committed `.env` files with local database settings (`FORGE_SQL_ORM_*`) in the `examples/` projects to `.env.example`, so credential-like files are no longer tracked as live `.env` files. Copy it with `cp .env.example .env` (the `.env` file is git-ignored); every example README now documents this step. Frontend `.env` build settings are unchanged. No runtime or published-package changes.
+
+📦 Dependency Updates
+
+Updated npm dependencies to their latest versions to improve compatibility, security, and overall maintenance stability.
+
+## [2.2.8] - 03.12.2026
+
+📦 Dependency Updates
+
+- Removed the `license-checker-rseidelsohn` dev dependency from `forge-sql-orm` and `forge-sql-orm-extra`. The license compliance check (`npm run license:check`, same copyleft blocklist) now uses [`@lizenz/checker`](https://www.npmjs.com/package/@lizenz/checker), the maintained successor, which is installed in CI from a dedicated, lockfile-pinned tools package (`.github/ci-tools`, kept up to date by `autoupdate.sh`; installed with `npm ci --ignore-scripts`; every version pinned by hash for OpenSSF Scorecard _Pinned-Dependencies_) instead of being a project dependency. This also drops its transitive dependencies, including a vulnerable `tar`, from the lockfiles. To run the check locally, run `npm ci --prefix .github/ci-tools` and add `.github/ci-tools/node_modules/.bin` to your `PATH`. No runtime or published-package changes.
+- Removed the `lcov-result-merger` dev dependency and the `coverage:merge` npm script. The CI step that merges the library, `forge-sql-orm-extra` and CLI coverage reports into a single `coverage/lcov.info` (for SonarCloud, Qlty and Codacy) now runs the tool directly with the same options, taking it from the same lockfile-pinned `.github/ci-tools` package.
+- Removed the unused `@vitest/ui` dev dependency (nothing in the repository ran `vitest --ui`).
+
+Updated npm dependencies to their latest versions to improve compatibility, security, and overall maintenance stability.
+
+## [2.2.7] - 23.11.2026
 
 🐛 Fixes
 

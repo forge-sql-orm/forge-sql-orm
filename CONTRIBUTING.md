@@ -20,6 +20,8 @@ CI runs the full quality gate for all three packages on every pull request to `m
 
 ## Weekly GitHub Packages (maintainers)
 
+Maintainers: see [RELEASING.md](RELEASING.md) for the step-by-step release process.
+
 In addition to PR CI, [`.github/workflows/weekly-gpr.yml`](.github/workflows/weekly-gpr.yml) publishes a **weekly snapshot** of `master` to GitHub Packages (`dist-tag: latest`) after the same quality checks (Knip, lint, build, tests). Ephemeral `ci.*` GPR versions are bulk-deleted at the end of that job.
 
 Consumer install instructions (`.npmrc`, npm aliases): [README — Installing from GitHub Packages (weekly `latest`)](README.md#installing-from-github-packages-weekly-latest). You do not need to run the weekly workflow locally when contributing — merge to `master` and wait for the schedule, or trigger **Weekly GitHub Packages (latest)** manually from Actions if needed.

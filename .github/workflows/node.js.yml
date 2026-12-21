@@ -45,6 +45,10 @@ jobs:
           check-latest: true
           cache: 'npm'
       - run: npm ci --ignore-scripts
+      - name: Install CI tools (lockfile-pinned)
+        run: |
+          npm ci --ignore-scripts --prefix .github/ci-tools
+          echo "$GITHUB_WORKSPACE/.github/ci-tools/node_modules/.bin" >> "$GITHUB_PATH"
       - name: REUSE / SPDX compliance
         uses: fsfe/reuse-action@bb774aa972c2a89ff34781233d275075cbddf542 # v5
       - run: npm run knip
@@ -124,7 +128,10 @@ jobs:
           echo "cli_version=$(node scripts/ci/github-packages.mjs ci-version forge-sql-orm-cli)" >> "$GITHUB_OUTPUT"
       - name: Merge library + EXTRA + CLI coverage into a single report
         if: steps.gpr.outputs.enabled == 'true' && (env.SONARCLOUD_TOKEN != '' || env.QLTY_COVERAGE_TOKEN != '' || env.CODACY_API_TOKEN != '')
-        run: npm run coverage:merge
+        run: |
+          mkdir -p coverage/merged
+          lcov-result-merger "**/coverage/lcov.info" coverage/merged/lcov.info --prepend-source-files --ignore "**/node_modules/**"
+          cp -f coverage/merged/lcov.info coverage/lcov.info
       - name: SonarQube Scan
         if: steps.gpr.outputs.enabled == 'true' && env.SONARCLOUD_TOKEN != ''
         uses: SonarSource/sonarqube-scan-action@c7ee0f9df90b7aa20e8dcf9695dcfe2e7da5b4f2 # v7.2.1
@@ -177,6 +184,7 @@ jobs:
           - { dir: forge-sql-orm-example-ui-kit }
           - { dir: forge-sql-orm-example-nodenext-ts }
           - { dir: forge-sql-orm-example-nodenext-js }
+          - { dir: forge-sql-orm-example-webtriggers }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -252,6 +260,16 @@ jobs:
           done
           echo "forge deploy failed after 2 attempts"
           exit 1
+
+      # The deployed app must stay eligible for the Runs on Atlassian program.
+      - name: Forge Eligibility - Runs on Atlassian (${{ env.FORGE_ENV }})
+        if: github.actor != 'dependabot[bot]'
+        env:
+          FORGE_EMAIL: ${{ secrets.FORGE_EMAIL }}
+          FORGE_API_TOKEN: ${{ secrets.FORGE_API_TOKEN }}
+        run: |
+          cd "examples/${{ matrix.dir }}"
+          ../check-forge-eligibility.sh -e "$FORGE_ENV"
       # Existing install on this site+environment -> --upgrade; otherwise a
       # fresh install. The install list is parsed inline with Node.js.
       # One retry (re-evaluated each attempt) for transient Atlassian failures.

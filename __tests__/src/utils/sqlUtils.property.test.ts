@@ -1,8 +1,8 @@
-// SPDX-FileCopyrightText: 2025-2026 Vasyl Zakharchenko
+// SPDX-FileCopyrightText: 2025 Vasyl Zakharchenko
 // SPDX-License-Identifier: MIT
 
 import { describe, it, expect } from "vitest";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { formatDateTime, formatLimitOffset, parseDateTime } from "../../../src/utils/sqlUtils";
 
 // Property-based tests: fast-check generates many inputs, including hostile ones, to check

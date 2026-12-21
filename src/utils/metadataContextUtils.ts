@@ -1,16 +1,74 @@
-// SPDX-FileCopyrightText: 2025-2026 Vasyl Zakharchenko
+// SPDX-FileCopyrightText: 2025 Vasyl Zakharchenko
 // SPDX-License-Identifier: MIT
 
 import { AsyncLocalStorage } from "node:async_hooks";
 import { ForgeSQLMetadata } from "./forgeDriver";
 import { ForgeSqlOperation, ExplainAnalyzeRow } from "../core";
 import { printQueriesWithPlan, withTimeout } from "./sqlUtils";
-import { PushResult, Queue } from "@forge/events";
+import type { PushResult } from "@forge/events";
 import { AsyncEventPrintQuery } from "../async";
 import { getErrorMessage } from "./errorUtils";
 
 const TIMEOUT_ASYNC_EVENT_SENT = 1200;
 const DEFAULT_WINDOW_SIZE = 15 * 1000;
+
+/**
+ * Lazily loads the optional peer dependency `@forge/events`.
+ * It is only needed when `asyncQueueName` is used, so projects that do not use async
+ * query analysis do not have to install it. If it cannot be loaded, a warning is logged
+ * and `undefined` is returned so the caller can fall back to synchronous execution.
+ */
+async function loadForgeEvents(
+  queueName: string,
+): Promise<typeof import("@forge/events") | undefined> {
+  try {
+    return await import("@forge/events");
+  } catch (e) {
+    // eslint-disable-next-line no-console
+    console.warn(
+      `[Performance Analysis] asyncQueueName "${queueName}" is set, but the optional dependency "@forge/events" is not installed — falling back to synchronous execution. Install it with: npm install @forge/events -S | ${getErrorMessage(e)}`,
+    );
+    return undefined;
+  }
+}
+
+/**
+ * Tries to push the query analysis payload to the Forge async queue.
+ * Returns `true` when the event was queued; `false` when the caller must fall back to
+ * synchronous execution (`@forge/events` is missing, the push failed or timed out).
+ */
+async function tryQueueAsync(queueName: string, param: AsyncEventPrintQuery): Promise<boolean> {
+  const forgeEvents = await loadForgeEvents(queueName);
+  if (!forgeEvents) {
+    return false;
+  }
+  try {
+    const queue = new forgeEvents.Queue({ key: queueName });
+    const eventInfo = await withTimeout<PushResult>(
+      queue.push({
+        body: param,
+        concurrency: {
+          key: "orm_" + queueName,
+          limit: 2,
+        },
+      }),
+      `Event was not sent within ${TIMEOUT_ASYNC_EVENT_SENT}ms`,
+      TIMEOUT_ASYNC_EVENT_SENT,
+    );
+    // eslint-disable-next-line no-console
+    console.warn(
+      `[Performance Analysis] Query degradation event queued for async processing | Job ID: ${eventInfo.jobId} | Total DB time: ${param.totalDbExecutionTime}ms | Queries: ${param.statistics.length} | Look for consumer log with jobId: ${eventInfo.jobId}`,
+    );
+    return true;
+  } catch (e) {
+    // eslint-disable-next-line no-console
+    console.warn(
+      "Async printing failed — falling back to synchronous execution: " + getErrorMessage(e),
+      e,
+    );
+    return false;
+  }
+}
 
 export type Statistic = { query: string; params: unknown[]; metadata: ForgeSQLMetadata };
 
@@ -313,32 +371,8 @@ export function saveMetaDataToContext(
       beginTime: context.beginTime,
       options,
     };
-    if (options.asyncQueueName) {
-      const queue = new Queue({ key: options.asyncQueueName });
-      try {
-        const eventInfo = await withTimeout<PushResult>(
-          queue.push({
-            body: param,
-            concurrency: {
-              key: "orm_" + options.asyncQueueName,
-              limit: 2,
-            },
-          }),
-          `Event was not sent within ${TIMEOUT_ASYNC_EVENT_SENT}ms`,
-          TIMEOUT_ASYNC_EVENT_SENT,
-        );
-        // eslint-disable-next-line no-console
-        console.warn(
-          `[Performance Analysis] Query degradation event queued for async processing | Job ID: ${eventInfo.jobId} | Total DB time: ${context.totalDbExecutionTime}ms | Queries: ${context.statistics.length} | Look for consumer log with jobId: ${eventInfo.jobId}`,
-        );
-        return;
-      } catch (e) {
-        // eslint-disable-next-line no-console
-        console.warn(
-          "Async printing failed — falling back to synchronous execution: " + getErrorMessage(e),
-          e,
-        );
-      }
+    if (options.asyncQueueName && (await tryQueueAsync(options.asyncQueueName, param))) {
+      return;
     }
     await printDegradationQueries(context.forgeSQLORM, param);
   };

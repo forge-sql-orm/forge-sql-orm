@@ -70,6 +70,14 @@ Before starting, ensure that your Forge environment is set up. Follow the [Forge
 
 ## 🚀 Quick Start
 
+### Configure local environment (only for CLI commands such as migrations / entity generation)
+
+```bash
+cp .env.example .env
+```
+
+The `.env` file is git-ignored. Adjust the `FORGE_SQL_ORM_*` values to match your local database.
+
 ### Backend Setup
 
 ```sh

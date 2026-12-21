@@ -64,6 +64,21 @@ run npm run knip
 step "Building EXTRA..."
 run npm run build
 )
+(
+section "CI tools (.github/ci-tools)"
+step "Updating dependencies (ncu -u)..."
+cd .github/ci-tools
+run ncu -u --dep prod,dev,peer,optional
+step "Removing node_modules and package-lock.json..."
+run rm -rf node_modules package-lock.json
+step "Installing dependencies (npm i --ignore-scripts)..."
+run npm i --ignore-scripts
+step "Verifying the tools still work (license:check with the updated checker)..."
+cd ../..
+PATH="$PWD/.github/ci-tools/node_modules/.bin:$PATH" run npm run license:check > /dev/null
+step "Staging package.json and package-lock.json..."
+run git add .github/ci-tools/package.json .github/ci-tools/package-lock.json
+)
 section "Examples"
 cd examples
 
@@ -432,37 +447,53 @@ step "Staging package files..."
 run git add package.json package-lock.json
 cd ..
 
-#section "forge-sql-orm-example-nodenext-ts"
-#cd forge-sql-orm-example-nodenext-ts
-#step "Removing node_modules and lock file..."
-#run rm -rf node_modules package-lock.json
-#step "Updating dependencies (ncu)..."
-#run ncu -u --dep prod,dev,peer,optional
-#step "Installing dependencies..."
-#run npm i
-#step "Running knip..."
-#run npm run knip
-#step "Building (build:ci)..."
-#run npm run build:ci
-#step "Staging package files..."
-#run git add package.json package-lock.json
-#cd ..
-#
-#section "forge-sql-orm-example-nodenext-js"
-#cd forge-sql-orm-example-nodenext-js
-#step "Removing node_modules and lock file..."
-#run rm -rf node_modules package-lock.json
-#step "Updating dependencies (ncu)..."
-#run ncu -u --dep prod,dev,peer,optional
-#step "Installing dependencies..."
-#run npm i
-#step "Running knip..."
-#run npm run knip
-#step "Building (build:ci)..."
-#run npm run build:ci
-#step "Staging package files..."
-#run git add package.json package-lock.json
-#cd ..
+section "forge-sql-orm-example-nodenext-ts"
+cd forge-sql-orm-example-nodenext-ts
+step "Removing node_modules and lock file..."
+run rm -rf node_modules package-lock.json
+step "Updating dependencies (ncu)..."
+run ncu -u --dep prod,dev,peer,optional
+step "Installing dependencies..."
+run npm i
+step "Running knip..."
+run npm run knip
+step "Building (build:ci)..."
+run npm run build:ci
+step "Staging package files..."
+run git add package.json package-lock.json
+cd ..
+
+section "forge-sql-orm-example-nodenext-js"
+cd forge-sql-orm-example-nodenext-js
+step "Removing node_modules and lock file..."
+run rm -rf node_modules package-lock.json
+step "Updating dependencies (ncu)..."
+run ncu -u --dep prod,dev,peer,optional
+step "Installing dependencies..."
+run npm i
+step "Running knip..."
+run npm run knip
+step "Building (build:ci)..."
+run npm run build:ci
+step "Staging package files..."
+run git add package.json package-lock.json
+cd ..
+
+section "forge-sql-orm-example-webtriggers"
+cd forge-sql-orm-example-webtriggers
+step "Removing node_modules and lock file..."
+run rm -rf node_modules package-lock.json
+step "Updating dependencies (ncu)..."
+run ncu -u --dep prod,dev,peer,optional
+step "Installing dependencies..."
+run npm i
+step "Running knip..."
+run npm run knip
+step "Building (build:ci)..."
+run npm run build:ci
+step "Staging package files..."
+run git add package.json package-lock.json
+cd ..
 
 section "Format"
 cd ..

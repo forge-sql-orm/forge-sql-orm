@@ -8,3 +8,4 @@ exclude_paths:
   - "forge-sql-orm-extra/__tests__/**"
   - "forge-sql-orm-cli/src/actions/generate-models.ts"
   - "vitest.config.mjs"
+  - "**/package-lock.json"

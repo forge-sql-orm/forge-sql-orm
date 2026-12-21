@@ -3,22 +3,22 @@
   "version": "1.0.0",
   "description": "",
   "dependencies": {
-    "@forge/bridge": "^7.4.0",
+    "@forge/bridge": "^7.5.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
   "devDependencies": {
     "@types/jest": "^30.0.0",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.12",
     "@types/react": "^18.3.1",
     "@types/react-dom": "^18.3.1",
-    "@vitejs/plugin-react": "^6.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
     "dotenv": "18.0.10",
-    "knip": "^6.48.0",
-    "prettier": "^3.10.1",
+    "knip": "^6.57.0",
+    "prettier": "^3.10.3",
     "prettier-plugin-pkg": "^0.22.1",
-    "typescript": "^7.0.2",
-    "vite": "^8.3.8"
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4"
   },
   "scripts": {
     "build": "vite build",
@@ -26,7 +26,7 @@
     "build:deploy": "vite build && cd .. && ./deploy.sh ",
     "build:tunnel": "cd .. && forge tunnel",
     "start": "PORT=3099 vite serve",
-    "prettier": "prettier src vite.config.ts --write",
+    "prettier": "prettier src vite.config.mts --write",
     "test": "jest --ci --collectCoverage",
     "test:watch": "jest --watchAll",
     "knip": "knip"

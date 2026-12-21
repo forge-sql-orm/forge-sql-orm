@@ -1,0 +1,426 @@
+# Release: one manual run does the whole release.
+#
+#   Actions -> Release -> Run workflow (branch: master), enter the version (e.g. 2.2.10).
+#
+# It bumps the versions and CHANGELOG.md on a `release/<version>` branch, runs the quality gate,
+# publishes forge-sql-orm, forge-sql-orm-cli and forge-sql-orm-extra to npmjs.com with provenance,
+# signs the tarballs / SBOMs and creates the GitHub release (tag = version, notes from CHANGELOG.md)
+# with them attached. Finally it opens a pull request that merges the version bump into master
+# (auto-merge once the required checks pass) and, after the PR is merged and the packages are
+# visible on npm, starts "Dependency autoupdate" (the equivalent of running ./autoupdate.sh by hand).
+#
+# Pre-releases (e.g. 2.2.10-rc.1) are published to the `next` dist-tag, do not touch CHANGELOG.md,
+# get a short "release candidate of X.Y.Z" GitHub release note and do not open a pull request.
+#
+# Authentication to npm: trusted publishing (GitHub OIDC), no NPM_TOKEN. Configure a trusted
+# publisher (workflow filename: release.yml, environment: npm-publish) for each of the three
+# packages on npmjs.com. The publishing jobs run in the `npm-publish` GitHub environment, so its
+# protection rules (for example required reviewers) gate every publish.
+# Git writes (branch, pull request) use the AUTOUPDATE_PAT secret so that CI runs on the PR.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release, e.g. 2.2.10 (or 2.2.10-rc.1 for a pre-release)"
+        required: true
+        type: string
+      prerelease:
+        description: "Pre-release: publish to the `next` dist-tag, skip CHANGELOG and PR"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  # --- Bump versions + CHANGELOG on a release branch, run the quality gate ---
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      npm_tag: ${{ steps.meta.outputs.npm_tag }}
+      sha: ${{ steps.commit.outputs.sha }}
+    env:
+      VERSION: ${{ inputs.version }}
+      PRERELEASE: ${{ inputs.prerelease }}
+    steps:
+      - name: Validate inputs
+        id: meta
+        env:
+          AUTOUPDATE_PAT: ${{ secrets.AUTOUPDATE_PAT }}
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/master" ]; then
+            echo "::error::Run this workflow from the master branch (got $GITHUB_REF)"
+            exit 1
+          fi
+          if [ -z "$AUTOUPDATE_PAT" ]; then
+            echo "::error::Secret AUTOUPDATE_PAT is not available"
+            exit 1
+          fi
+          if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            echo "::error::'$VERSION' is not a valid semver version"
+            exit 1
+          fi
+          npm_tag=latest
+          if [ "$PRERELEASE" = "true" ]; then npm_tag=next; fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "npm_tag=$npm_tag" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: master
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Make sure the version is not released yet
+        run: |
+          if git ls-remote --exit-code --tags origin "refs/tags/$VERSION" > /dev/null 2>&1; then
+            echo "::error::Tag $VERSION already exists"
+            exit 1
+          fi
+          if git ls-remote --exit-code --heads origin "refs/heads/release/$VERSION" > /dev/null 2>&1; then
+            echo "::error::Branch release/$VERSION already exists (delete it or pick another version)"
+            exit 1
+          fi
+          for pkg in forge-sql-orm forge-sql-orm-cli forge-sql-orm-extra; do
+            if npm view "$pkg@$VERSION" version > /dev/null 2>&1; then
+              echo "::error::$pkg@$VERSION is already published on npm"
+              exit 1
+            fi
+          done
+
+      - name: Use Node.js 24.x
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.x
+          check-latest: true
+          cache: npm
+
+      - name: Bump versions and update CHANGELOG.md
+        run: |
+          flag=""
+          if [ "$PRERELEASE" = "true" ]; then flag="--prerelease"; fi
+          node scripts/ci/prepare-release.mjs "$VERSION" $flag
+          npm version "$VERSION" --no-git-tag-version
+          (cd forge-sql-orm-cli && npm version "$VERSION" --no-git-tag-version)
+          (cd forge-sql-orm-extra && npm version "$VERSION" --no-git-tag-version)
+
+      - name: Commit the release
+        id: commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "release/$VERSION"
+          git add CHANGELOG.md package.json package-lock.json \
+            forge-sql-orm-cli/package.json forge-sql-orm-cli/package-lock.json \
+            forge-sql-orm-extra/package.json forge-sql-orm-extra/package-lock.json
+          git commit -m "chore(release): $VERSION"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - run: npm ci --ignore-scripts
+      - name: Install CI tools (lockfile-pinned)
+        run: |
+          npm ci --ignore-scripts --prefix .github/ci-tools
+          echo "$GITHUB_WORKSPACE/.github/ci-tools/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: License compliance (no GPL/LGPL/AGPL/copyleft)
+        run: npm run license:check
+      - run: npm run knip
+      - run: npm run lint
+      - run: npm run build
+      - run: npm run test
+
+      - name: Push the release branch
+        env:
+          AUTOUPDATE_PAT: ${{ secrets.AUTOUPDATE_PAT }}
+        run: |
+          git remote set-url origin "https://x-access-token:${AUTOUPDATE_PAT}@github.com/${GITHUB_REPOSITORY}.git"
+          git push origin "HEAD:refs/heads/release/$VERSION"
+
+  # --- forge-sql-orm (core): must be on the registry before cli / extra can depend on it ---
+  core:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: npm-publish
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing + provenance
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      NPM_TAG: ${{ needs.prepare.outputs.npm_tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          persist-credentials: false
+      - name: Use Node.js 24.x
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.x
+          check-latest: true
+          cache: npm
+          registry-url: https://registry.npmjs.org
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - name: Pack and generate SBOMs
+        id: pack
+        run: scripts/ci/pack-package.sh . release-assets
+      - name: Publish to npm with provenance
+        if: ${{ steps.pack.outputs.publish == 'true' }}
+        env:
+          TARBALL: ${{ steps.pack.outputs.tarball }}
+        run: npm publish "$TARBALL" --provenance --access public --tag "$NPM_TAG"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-core
+          path: release-assets/
+          if-no-files-found: error
+
+  # --- forge-sql-orm-cli and forge-sql-orm-extra: built against the freshly published core ---
+  dependents:
+    needs: [prepare, core]
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    environment: npm-publish
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing + provenance
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [forge-sql-orm-cli, forge-sql-orm-extra]
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      NPM_TAG: ${{ needs.prepare.outputs.npm_tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          persist-credentials: false
+      - name: Use Node.js 24.x
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.x
+          check-latest: true
+          registry-url: https://registry.npmjs.org
+
+      - name: Wait until forge-sql-orm is available on npm
+        run: |
+          for i in $(seq 1 60); do
+            if npm view "forge-sql-orm@$VERSION" version --prefer-online > /dev/null 2>&1; then
+              echo "forge-sql-orm@$VERSION is available"
+              exit 0
+            fi
+            echo "Waiting for forge-sql-orm@$VERSION ($i/60)..."
+            sleep 30
+          done
+          echo "::error::forge-sql-orm@$VERSION did not appear on npm within 30 minutes"
+          exit 1
+
+      # 1. Install everything exactly as locked in package-lock.json.
+      - name: Install locked dependencies
+        working-directory: ${{ matrix.package }}
+        run: npm ci --ignore-scripts
+
+      # 2. Move only forge-sql-orm to the release being published (it cannot be in the lockfile
+      #    earlier because it did not exist on npm). The packed package.json then depends on
+      #    the released core, not on the previous version.
+      - name: Point the package at the released core
+        working-directory: ${{ matrix.package }}
+        run: |
+          npm pkg set "dependencies.forge-sql-orm=^$VERSION"
+          # The registry metadata can appear minutes before the tarball is installable, and a
+          # cached "not found" can linger: always ask the registry again and retry for ~15 min.
+          for i in $(seq 1 30); do
+            npm update forge-sql-orm --ignore-scripts --prefer-online && break
+            if [ "$i" = 30 ]; then
+              echo "::error::forge-sql-orm@$VERSION could not be installed from npm"
+              exit 1
+            fi
+            echo "npm update failed (registry propagation?), retrying in 30s ($i/30)..."
+            sleep 30
+          done
+          installed="$(node -p "require('./node_modules/forge-sql-orm/package.json').version")"
+          if [ "$installed" != "$VERSION" ]; then
+            echo "::error::Installed forge-sql-orm@$installed, expected $VERSION"
+            exit 1
+          fi
+          echo "Using forge-sql-orm@$installed"
+
+      - name: Build and test
+        working-directory: ${{ matrix.package }}
+        run: |
+          npm run build
+          npm run test
+
+      - name: Pack and generate SBOMs
+        id: pack
+        run: scripts/ci/pack-package.sh "${{ matrix.package }}" release-assets
+      - name: Publish to npm with provenance
+        if: ${{ steps.pack.outputs.publish == 'true' }}
+        env:
+          TARBALL: ${{ steps.pack.outputs.tarball }}
+        run: npm publish "$TARBALL" --provenance --access public --tag "$NPM_TAG"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ matrix.package }}
+          path: release-assets/
+          if-no-files-found: error
+
+  # --- Checksums + keyless Sigstore signatures, GitHub release with notes from CHANGELOG.md ---
+  github-release:
+    needs: [prepare, core, dependents]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # create the tag and the release
+      id-token: write # keyless Sigstore signing
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      SHA: ${{ needs.prepare.outputs.sha }}
+      PRERELEASE: ${{ inputs.prerelease }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: release-assets
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Checksums and signatures
+        working-directory: release-assets
+        run: |
+          sha256sum -- *.tgz *.spdx.json *.cdx.json > SHA256SUMS.txt
+          for file in *.tgz *.spdx.json *.cdx.json SHA256SUMS.txt; do
+            cosign sign-blob --yes --bundle "${file}.sigstore.json" "$file"
+          done
+          ls -l
+
+      - name: Release notes
+        run: |
+          if [ "$PRERELEASE" = "true" ]; then
+            base="${VERSION%%-*}"
+            cat > release-notes.md <<EOF
+          **Release candidate of ${base}.**
+
+          \`${VERSION}\` is a pre-release published to the \`next\` dist-tag; it does not replace \`latest\`. The release notes will be published with the final \`${base}\` release.
+
+          \`\`\`bash
+          npm install forge-sql-orm@${VERSION}
+          \`\`\`
+          EOF
+          else
+            awk -v h="## [$VERSION] - " 'index($0, h) == 1 {f=1; next} /^## \[/ {f=0} f' CHANGELOG.md > release-notes.md
+            if [ ! -s release-notes.md ]; then
+              echo "::error::No CHANGELOG.md section found for $VERSION"
+              exit 1
+            fi
+          fi
+
+      - name: Create the GitHub release
+        run: |
+          flag=""
+          if [ "$PRERELEASE" = "true" ]; then flag="--prerelease"; fi
+          gh release create "$VERSION" release-assets/* \
+            --target "$SHA" --title "$VERSION" --notes-file release-notes.md $flag
+
+  # --- Merge the version bump into master (stable releases only) ---
+  finalize:
+    needs: [prepare, github-release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    permissions:
+      contents: read
+    env:
+      GH_TOKEN: ${{ secrets.AUTOUPDATE_PAT }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      PRERELEASE: ${{ inputs.prerelease }}
+    steps:
+      - name: Open the pull request and enable auto-merge
+        id: pr
+        if: ${{ inputs.prerelease != true }}
+        run: |
+          pr_url="$(gh pr create --base master --head "release/$VERSION" \
+            --title "chore(release): $VERSION" \
+            --body "Version bump and CHANGELOG update for release $VERSION. Published by the Release workflow run ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}.")"
+          echo "url=$pr_url" >> "$GITHUB_OUTPUT"
+          gh pr merge "$pr_url" --auto --merge
+
+      # Same as running ./autoupdate.sh by hand after a release: once the version bump is on master
+      # and all three packages are visible on npm, start "Dependency autoupdate" so lockfiles and
+      # examples pick up the released versions. Best effort: never fails the release.
+      - name: Wait for the version bump to be merged into master
+        id: merged
+        if: ${{ inputs.prerelease != true }}
+        continue-on-error: true
+        env:
+          PR_URL: ${{ steps.pr.outputs.url }}
+        run: |
+          for i in $(seq 1 90); do
+            state="$(gh pr view "$PR_URL" --json state --jq .state)"
+            if [ "$state" = "MERGED" ]; then
+              echo "Release pull request is merged"
+              exit 0
+            fi
+            echo "Release pull request is $state, waiting ($i/90)..."
+            sleep 60
+          done
+          echo "::warning::The release pull request was not merged within 90 minutes; run 'Dependency autoupdate' manually after it is merged"
+          exit 1
+
+      - name: Wait for all packages to be visible on npm
+        id: npm_visible
+        if: ${{ steps.merged.outcome == 'success' }}
+        continue-on-error: true
+        run: |
+          for i in $(seq 1 60); do
+            missing=""
+            for pkg in forge-sql-orm forge-sql-orm-cli forge-sql-orm-extra; do
+              if ! npm view "$pkg@$VERSION" version --prefer-online > /dev/null 2>&1; then
+                missing="$missing $pkg"
+              fi
+            done
+            if [ -z "$missing" ]; then
+              echo "All packages are visible on npm"
+              exit 0
+            fi
+            echo "Waiting for:$missing ($i/60)"
+            sleep 30
+          done
+          echo "::warning::Packages are not visible on npm yet; run 'Dependency autoupdate' manually later"
+          exit 1
+
+      - name: Start Dependency autoupdate
+        if: ${{ steps.npm_visible.outcome == 'success' }}
+        continue-on-error: true
+        run: |
+          if ! gh workflow run autoupdate.yml --ref master; then
+            echo "::warning::Could not start 'Dependency autoupdate' (does AUTOUPDATE_PAT have Actions: write?); run it manually"
+            exit 1
+          fi
+          echo "Started Dependency autoupdate"
+
+      - name: Delete the release branch of a pre-release
+        if: ${{ inputs.prerelease == true }}
+        run: gh api -X DELETE "repos/${GITHUB_REPOSITORY}/git/refs/heads/release/$VERSION"

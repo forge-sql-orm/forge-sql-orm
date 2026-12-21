@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2025-2026 Vasyl Zakharchenko
+// SPDX-FileCopyrightText: 2025 Vasyl Zakharchenko
 // SPDX-License-Identifier: MIT
 
 // qlty-ignore: +qlty:file-complexity
@@ -507,6 +507,17 @@ export function generateDropTableStatements(
 
 type AliasColumnMap = Record<string, AnyColumn>;
 
+/**
+ * Builds a raw alias that is later placed inside backticks. Rejects backticks to prevent
+ * breaking out of the quoted identifier.
+ */
+function safeAlias(alias: string): SQL {
+  if (alias.includes("`")) {
+    throw new Error(`Invalid alias "${alias}": backticks are not allowed`);
+  }
+  return sql.raw(alias);
+}
+
 function mapSelectTableToAlias(
   table: MySqlTable,
   uniqPrefix: string,
@@ -517,7 +528,7 @@ function mapSelectTableToAlias(
   for (const name of Object.keys(columns)) {
     const column = columns[name];
     const uniqName = `a_${uniqPrefix}_${tableName}_${column.name}`.toLowerCase();
-    const fieldAlias = sql.raw(uniqName);
+    const fieldAlias = safeAlias(uniqName);
     selectionsTableFields[name] = sql`${column} as \`${fieldAlias}\``;
     aliasMap[uniqName] = column;
   }
@@ -540,7 +551,7 @@ export function mapSelectAllFieldsToAlias(
   } else if (isDrizzleColumn(fields)) {
     const column = fields as Column;
     const uniqAliasName = `a_${uniqName}_${column.name}`.toLowerCase();
-    let aliasName = sql.raw(uniqAliasName);
+    const aliasName = safeAlias(uniqAliasName);
     selections[name] = sql`${column} as \`${aliasName}\``;
     aliasMap[uniqAliasName] = column;
   } else if (isSQLWrapper(fields)) {
@@ -737,7 +748,7 @@ function processNullBranches(obj: Record<string, unknown>): Record<string, unkno
 }
 
 export function formatLimitOffset(limitOrOffset: number): number {
-  if (typeof limitOrOffset !== "number" || Number.isNaN(limitOrOffset)) {
+  if (typeof limitOrOffset !== "number" || !Number.isSafeInteger(limitOrOffset)) {
     throw new Error("limitOrOffset must be a valid number");
   }
   return sql.raw(`${limitOrOffset}`) as unknown as number;
@@ -1022,19 +1033,34 @@ export async function withTimeout<T>(
   }
 }
 
+const ALLOWED_DEV_ENVIRONMENTS = ["DEVELOPMENT", "STAGING"];
+
 /**
- * Checks if the current environment is production and returns an error response if so.
- * This function is used to prevent development-only operations from running in production.
+ * Guards development-only operations (schema fetch, drop migrations, drop tables).
+ *
+ * Uses an allowlist: the operation is permitted only when the environment type is
+ * exactly `DEVELOPMENT` or `STAGING`. Everything else is rejected, including
+ * `PRODUCTION`, unknown environment types, and a missing or unreadable app context, for example
+ * when the Forge runtime is not available (fail closed).
+ *
+ * The function name is kept for backward compatibility.
  *
  * @param functionName - The name of the function being checked (for logging purposes)
- * @returns {TriggerResponse<string> | null} Returns error response if in production, null otherwise
+ * @returns {TriggerResponse<string> | null} Returns error response if the environment is not allowed, null otherwise
  */
 export function checkProductionEnvironment(functionName: string): TriggerResponse<string> | null {
-  const environmentType = getAppContext()?.environmentType;
-  if (environmentType === "PRODUCTION") {
+  let environmentType: string | undefined;
+  try {
+    environmentType = getAppContext()?.environmentType;
+  } catch {
+    // getAppContext() throws when the Forge runtime is not available: treat it as an unknown environment
+    environmentType = undefined;
+  }
+  if (!environmentType || !ALLOWED_DEV_ENVIRONMENTS.includes(environmentType)) {
+    const message = `${functionName} is allowed only in ${ALLOWED_DEV_ENVIRONMENTS.join(" and ")} environments (current: ${environmentType ?? "unknown"})`;
     // eslint-disable-next-line no-console
-    console.log(`${functionName} is disabled in production environment`);
-    return getHttpResponse<string>(500, `${functionName} is disabled in production environment`);
+    console.log(message);
+    return getHttpResponse<string>(500, message);
   }
   // eslint-disable-next-line no-console
   console.log(`${functionName} triggered in ${environmentType}`);

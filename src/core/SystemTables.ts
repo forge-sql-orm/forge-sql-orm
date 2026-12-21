@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2025-2026 Vasyl Zakharchenko
+// SPDX-FileCopyrightText: 2025 Vasyl Zakharchenko
 // SPDX-License-Identifier: MIT
 
 import {
@@ -504,6 +504,75 @@ export interface ClusterStatementRowCamelCase {
   planCacheUnqualifiedLastReason: string;
   parsedPlan?: ExplainAnalyzeRow[];
 }
+
+/**
+ * INFORMATION_SCHEMA.COLUMNS: one row per column of every table.
+ * Used to rebuild CREATE TABLE statements, because Forge SQL rejects SHOW CREATE TABLE.
+ */
+export const informationSchemaColumns = informationSchema.table("COLUMNS", {
+  tableSchema: varchar("TABLE_SCHEMA", { length: 64 }).notNull(),
+  tableName: varchar("TABLE_NAME", { length: 64 }).notNull(),
+  columnName: varchar("COLUMN_NAME", { length: 64 }).notNull(),
+  ordinalPosition: bigint("ORDINAL_POSITION", { mode: "number" }).notNull(),
+  columnDefault: text("COLUMN_DEFAULT"),
+  isNullable: varchar("IS_NULLABLE", { length: 3 }).notNull(),
+  columnType: text("COLUMN_TYPE").notNull(),
+  extra: varchar("EXTRA", { length: 256 }),
+  columnComment: text("COLUMN_COMMENT"),
+  generationExpression: text("GENERATION_EXPRESSION"),
+});
+
+/**
+ * INFORMATION_SCHEMA.TABLES: one row per table. `TIDB_ROW_ID_SHARDING_INFO` reports the
+ * AUTO_RANDOM settings of the table, for example `PK_AUTO_RANDOM_BITS=5`.
+ */
+export const informationSchemaTables = informationSchema.table("TABLES", {
+  tableSchema: varchar("TABLE_SCHEMA", { length: 64 }).notNull(),
+  tableName: varchar("TABLE_NAME", { length: 64 }).notNull(),
+  tidbRowIdShardingInfo: varchar("TIDB_ROW_ID_SHARDING_INFO", { length: 255 }),
+});
+
+/**
+ * INFORMATION_SCHEMA.STATISTICS: one row per column of every index (the primary key is the index `PRIMARY`).
+ */
+export const informationSchemaStatistics = informationSchema.table("STATISTICS", {
+  tableSchema: varchar("TABLE_SCHEMA", { length: 64 }).notNull(),
+  tableName: varchar("TABLE_NAME", { length: 64 }).notNull(),
+  nonUnique: bigint("NON_UNIQUE", { mode: "number" }).notNull(),
+  indexName: varchar("INDEX_NAME", { length: 64 }).notNull(),
+  seqInIndex: bigint("SEQ_IN_INDEX", { mode: "number" }).notNull(),
+  columnName: varchar("COLUMN_NAME", { length: 64 }),
+  subPart: bigint("SUB_PART", { mode: "number" }),
+});
+
+/**
+ * INFORMATION_SCHEMA.KEY_COLUMN_USAGE: columns that take part in key constraints.
+ * Rows with a non-null `referencedTableName` describe foreign keys.
+ */
+export const informationSchemaKeyColumnUsage = informationSchema.table("KEY_COLUMN_USAGE", {
+  constraintSchema: varchar("CONSTRAINT_SCHEMA", { length: 64 }).notNull(),
+  constraintName: varchar("CONSTRAINT_NAME", { length: 64 }).notNull(),
+  tableSchema: varchar("TABLE_SCHEMA", { length: 64 }).notNull(),
+  tableName: varchar("TABLE_NAME", { length: 64 }).notNull(),
+  columnName: varchar("COLUMN_NAME", { length: 64 }).notNull(),
+  ordinalPosition: bigint("ORDINAL_POSITION", { mode: "number" }).notNull(),
+  referencedTableName: varchar("REFERENCED_TABLE_NAME", { length: 64 }),
+  referencedColumnName: varchar("REFERENCED_COLUMN_NAME", { length: 64 }),
+});
+
+/**
+ * INFORMATION_SCHEMA.REFERENTIAL_CONSTRAINTS: ON UPDATE / ON DELETE rules of foreign keys.
+ */
+export const informationSchemaReferentialConstraints = informationSchema.table(
+  "REFERENTIAL_CONSTRAINTS",
+  {
+    constraintSchema: varchar("CONSTRAINT_SCHEMA", { length: 64 }).notNull(),
+    constraintName: varchar("CONSTRAINT_NAME", { length: 64 }).notNull(),
+    tableName: varchar("TABLE_NAME", { length: 64 }).notNull(),
+    updateRule: varchar("UPDATE_RULE", { length: 64 }).notNull(),
+    deleteRule: varchar("DELETE_RULE", { length: 64 }).notNull(),
+  },
+);
 
 /**
  * Retrieves all tables from the database

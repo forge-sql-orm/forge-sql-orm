@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2025-2026 Vasyl Zakharchenko
+// SPDX-FileCopyrightText: 2025 Vasyl Zakharchenko
 // SPDX-License-Identifier: MIT
 
 import { describe, expect, it, vi, beforeEach, afterEach, beforeAll, afterAll } from "vitest";
@@ -87,6 +87,11 @@ describe("transformValue", () => {
   });
 
   describe("formatLimitOffset", () => {
+    it("should reject Infinity and fractional values", () => {
+      expect(() => formatLimitOffset(Infinity)).toThrow("limitOrOffset must be a valid number");
+      expect(() => formatLimitOffset(1.5)).toThrow("limitOrOffset must be a valid number");
+    });
+
     it("should return a valid SQL raw number for valid input", () => {
       const result = formatLimitOffset(10);
       expect(result).toBeDefined();
@@ -975,10 +980,10 @@ describe("transformValue", () => {
 
       expect(result).toBeDefined();
       expect(result?.statusCode).toBe(500);
-      expect(result?.body).toBe("testFunction is disabled in production environment");
-      expect(consoleLogSpy).toHaveBeenCalledWith(
-        "testFunction is disabled in production environment",
-      );
+      const message =
+        "testFunction is allowed only in DEVELOPMENT and STAGING environments (current: PRODUCTION)";
+      expect(result?.body).toBe(message);
+      expect(consoleLogSpy).toHaveBeenCalledWith(message);
     });
 
     it("should return null when not in production environment", () => {
@@ -999,31 +1004,59 @@ describe("transformValue", () => {
       expect(consoleLogSpy).toHaveBeenCalledWith("testFunction triggered in STAGING");
     });
 
-    it("should handle undefined app context", () => {
+    it("should block (not throw) when the Forge runtime is not available", () => {
+      mockGetAppContext.mockImplementation(() => {
+        throw new Error("Forge runtime not found.");
+      });
+
+      const result = checkProductionEnvironment("testFunction");
+
+      expect(result?.statusCode).toBe(500);
+      expect(result?.body).toBe(
+        "testFunction is allowed only in DEVELOPMENT and STAGING environments (current: unknown)",
+      );
+    });
+
+    it("should block unknown environment types", () => {
+      mockGetAppContext.mockReturnValue({ environmentType: "TESTING" });
+
+      const result = checkProductionEnvironment("testFunction");
+
+      expect(result?.statusCode).toBe(500);
+      expect(result?.body).toContain("(current: TESTING)");
+    });
+
+    it("should block when undefined app context (fail closed)", () => {
       mockGetAppContext.mockReturnValue(undefined);
 
       const result = checkProductionEnvironment("testFunction");
 
-      expect(result).toBeNull();
-      expect(consoleLogSpy).toHaveBeenCalledWith("testFunction triggered in undefined");
+      expect(result?.statusCode).toBe(500);
+      expect(result?.body).toBe(
+        "testFunction is allowed only in DEVELOPMENT and STAGING environments (current: unknown)",
+      );
     });
 
-    it("should handle null app context", () => {
+    it("should block when null app context (fail closed)", () => {
       mockGetAppContext.mockReturnValue(null);
 
       const result = checkProductionEnvironment("testFunction");
 
-      expect(result).toBeNull();
-      expect(consoleLogSpy).toHaveBeenCalledWith("testFunction triggered in undefined");
+      expect(result?.statusCode).toBe(500);
+      expect(result?.body).toBe(
+        "testFunction is allowed only in DEVELOPMENT and STAGING environments (current: unknown)",
+      );
     });
 
-    it("should handle app context without environmentType", () => {
+    it("should block when app context without environmentType (fail closed)", () => {
       mockGetAppContext.mockReturnValue({});
 
       const result = checkProductionEnvironment("testFunction");
 
-      expect(result).toBeNull();
-      expect(consoleLogSpy).toHaveBeenCalledWith("testFunction triggered in undefined");
+      expect(result?.statusCode).toBe(500);
+      expect(result?.body).toBe(
+        "testFunction is allowed only in DEVELOPMENT and STAGING environments (current: unknown)",
+      );
     });
   });
 });

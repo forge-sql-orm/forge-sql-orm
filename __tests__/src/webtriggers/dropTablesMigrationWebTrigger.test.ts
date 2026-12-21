@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2025-2026 Vasyl Zakharchenko
+// SPDX-FileCopyrightText: 2025 Vasyl Zakharchenko
 // SPDX-License-Identifier: MIT
 
 import { describe, it, expect, beforeEach, vi } from "vitest";
@@ -18,7 +18,7 @@ vi.mock("../../../src/core/SystemTables", () => ({
 
 vi.mock("../../../src/utils/sqlUtils", () => ({
   generateDropTableStatements: (...args: any[]) => mockGenerateStatements(...args),
-  checkProductionEnvironment: vi.fn().mockResolvedValue(null),
+  checkProductionEnvironment: vi.fn().mockReturnValue(null),
 }));
 
 vi.mock("@forge/sql", () => ({

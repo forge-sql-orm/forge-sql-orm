@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2025-2026 Vasyl Zakharchenko
+// SPDX-FileCopyrightText: 2025 Vasyl Zakharchenko
 // SPDX-License-Identifier: MIT
 
 import { ForgeSqlOrmOptionsExtra, resolveForgeSqlOrmOptionsExtra } from "../core";
@@ -28,7 +28,7 @@ import { clearExpiredCache } from "forge-sql-orm";
  * - No performance impact on data modifications
  * - You can tolerate expired entries being returned for up to 48 hours
  *
- * @note This function is automatically disabled in production environments and will return a 500 error if called.
+ * @note This trigger is not restricted by environment: it is meant to run on a schedule in production as well.
  *
  * @param options - Optional ForgeSQL ORM configuration. If not provided,
  *                  uses default cache settings with cacheEntityName: "cache"
