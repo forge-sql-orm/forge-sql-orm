@@ -11,16 +11,9 @@
  * target project); `npm run models:download` does it and runs before `build` and `start`.
  * Usage: npm run models:download [-- --force]
  */
-import { createWriteStream } from "node:fs";
-import { copyFile, mkdir, rename, rm, stat } from "node:fs/promises";
+import { copyFile, mkdir } from "node:fs/promises";
 import path from "node:path";
-import { Readable } from "node:stream";
-import { pipeline } from "node:stream/promises";
-
-// npm runs scripts with the package directory as cwd
-const root = process.cwd();
-const force = process.argv.includes("--force");
-const HF = process.env.HF_ENDPOINT ?? "https://huggingface.co";
+import { download, exists, HF, root } from "./hf-download.mjs";
 
 const REPO = "Xenova/all-MiniLM-L6-v2";
 const META = [
@@ -36,40 +29,6 @@ const WASM_FILES = [
   "ort-wasm-simd-threaded.asyncify.mjs",
   "ort-wasm-simd-threaded.asyncify.wasm",
 ];
-
-async function exists(file) {
-  try {
-    return (await stat(file)).size > 0;
-  } catch {
-    return false;
-  }
-}
-
-async function download(url, target) {
-  if (!force && (await exists(target))) {
-    console.log(`skip     ${path.relative(root, target)}`);
-    return;
-  }
-  await mkdir(path.dirname(target), { recursive: true });
-  const response = await fetch(url, { redirect: "follow" });
-  if (!response.ok || !response.body) {
-    throw new Error(`GET ${url} failed: ${response.status} ${response.statusText}`);
-  }
-  const expected = Number(response.headers.get("content-length") ?? 0);
-  const tmp = `${target}.part`;
-  try {
-    await pipeline(Readable.fromWeb(response.body), createWriteStream(tmp));
-    const size = (await stat(tmp)).size;
-    if (expected && size !== expected) {
-      throw new Error(`incomplete download of ${url}: ${size} of ${expected} bytes`);
-    }
-    await rename(tmp, target);
-  } catch (e) {
-    await rm(tmp, { force: true });
-    throw e;
-  }
-  console.log(`download ${path.relative(root, target)}`);
-}
 
 const modelDir = path.join(root, "public", "models", "all-MiniLM-L6-v2");
 for (const file of [...META, MODEL_FILE]) {
