@@ -229,6 +229,12 @@ jobs:
       - name: Build example
         run: cd examples/${{ matrix.dir }} && npm run build:ci
 
+      # The AI models are not stored in git; manifest.yml packages models/**/*.
+      # (The frontend downloads its own model in its `prebuild` step.)
+      - name: Download AI models
+        if: matrix.ai_lib
+        run: cd examples/${{ matrix.dir }} && npm run models:download
+
       - name: Build ai-lib (arm64)
         if: matrix.ai_lib
         run: cd examples/${{ matrix.dir }}/ai-lib && npm ci --ignore-scripts && npm run build:arm64
