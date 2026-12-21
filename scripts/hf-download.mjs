@@ -32,11 +32,17 @@ export async function download(url, target) {
     return;
   }
   await mkdir(path.dirname(target), { recursive: true });
-  const response = await fetch(url, { redirect: "follow" });
+  // Ask for the raw bytes: content-length must match what is written to disk.
+  const response = await fetch(url, {
+    redirect: "follow",
+    headers: { "accept-encoding": "identity" },
+  });
   if (!response.ok || !response.body) {
     throw new Error(`GET ${url} failed: ${response.status} ${response.statusText}`);
   }
-  const expected = Number(response.headers.get("content-length") ?? 0);
+  // content-length is the encoded size, so check it only when the body is not encoded.
+  const encoded = (response.headers.get("content-encoding") ?? "identity") !== "identity";
+  const expected = encoded ? 0 : Number(response.headers.get("content-length") ?? 0);
   const tmp = `${target}.part`;
   try {
     await pipeline(Readable.fromWeb(response.body), createWriteStream(tmp));
