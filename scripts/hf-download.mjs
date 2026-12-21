@@ -24,14 +24,14 @@ export async function exists(file) {
   }
 }
 
-/** Downloads `url` to `target`. Skips an existing file unless --force is passed. */
-export async function download(url, target) {
-  const name = path.relative(root, target);
-  if (!force && (await exists(target))) {
-    console.log(`skip     ${name}`);
-    return;
-  }
-  await mkdir(path.dirname(target), { recursive: true });
+/** Returns the expected body size, or 0 when it cannot be checked (encoded body, no header). */
+function expectedSize(response) {
+  // content-length is the encoded size, so check it only when the body is not encoded.
+  const encoding = response.headers.get("content-encoding") ?? "identity";
+  return encoding === "identity" ? Number(response.headers.get("content-length") ?? 0) : 0;
+}
+
+async function fetchBody(url) {
   // Ask for the raw bytes: content-length must match what is written to disk.
   const response = await fetch(url, {
     redirect: "follow",
@@ -40,16 +40,31 @@ export async function download(url, target) {
   if (!response.ok || !response.body) {
     throw new Error(`GET ${url} failed: ${response.status} ${response.statusText}`);
   }
-  // content-length is the encoded size, so check it only when the body is not encoded.
-  const encoded = (response.headers.get("content-encoding") ?? "identity") !== "identity";
-  const expected = encoded ? 0 : Number(response.headers.get("content-length") ?? 0);
+  return response;
+}
+
+/** Writes the response to `tmp` and checks its size. */
+async function saveBody(response, tmp, url) {
+  await pipeline(Readable.fromWeb(response.body), createWriteStream(tmp));
+  const expected = expectedSize(response);
+  const size = (await stat(tmp)).size;
+  if (expected && size !== expected) {
+    throw new Error(`incomplete download of ${url}: ${size} of ${expected} bytes`);
+  }
+}
+
+/** Downloads `url` to `target`. Skips an existing file unless --force is passed. */
+export async function download(url, target) {
+  const name = path.relative(root, target);
+  if (!force && (await exists(target))) {
+    console.log(`skip     ${name}`);
+    return;
+  }
+  await mkdir(path.dirname(target), { recursive: true });
+  const response = await fetchBody(url);
   const tmp = `${target}.part`;
   try {
-    await pipeline(Readable.fromWeb(response.body), createWriteStream(tmp));
-    const size = (await stat(tmp)).size;
-    if (expected && size !== expected) {
-      throw new Error(`incomplete download of ${url}: ${size} of ${expected} bytes`);
-    }
+    await saveBody(response, tmp, url);
     await rename(tmp, target);
   } catch (e) {
     await rm(tmp, { force: true });
