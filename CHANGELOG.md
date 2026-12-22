@@ -17,6 +17,12 @@ preserved verbatim. The project follows [Semantic Versioning](https://semver.org
 - `fetchSchemaWebTrigger` no longer uses `SHOW CREATE TABLE` (rejected by Forge SQL). It builds `CREATE TABLE` from `INFORMATION_SCHEMA` instead. Table options and column collation are not included, and expression indexes are skipped.
 - Release workflow: `npm publish --provenance` now runs as its own step. No change to the published package.
 
+📚 Documentation
+
+- New [`GOVERNANCE.md`](GOVERNANCE.md) (project members, roles and responsibilities), [`ARCHITECTURE.md`](ARCHITECTURE.md) (actors and data flows) and [`SECURITY_ASSESSMENT.md`](SECURITY_ASSESSMENT.md) (threat analysis).
+- `SECURITY.md` now states response times (acknowledgement within 7 days, fix or status update within 30 days) and where confirmed vulnerabilities are published.
+- `CONTRIBUTING.md` now describes the DCO certification for contributions and how dependencies are selected, obtained and tracked. The pull request template has a DCO checkbox.
+
 🧹 Examples
 
 - New example [`forge-sql-orm-example-webtriggers`](examples/forge-sql-orm-example-webtriggers): static web triggers (Runs on Atlassian) with a page that shows each trigger and its expected result.

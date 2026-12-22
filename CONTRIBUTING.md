@@ -109,6 +109,25 @@ Please ensure that any new logic includes corresponding unit tests.
 3. Ensure strict coverage thresholds are met.
 4. Issue that pull request!
 
+## Legal: Right to Contribute (DCO)
+
+By submitting a pull request you certify the [Developer Certificate of Origin 1.1](https://developercertificate.org/): you wrote the contribution or otherwise have the right to submit it under the project's [MIT license](LICENSE), and you understand that the contribution and its authorship are public and recorded in git history.
+
+- You make this assertion by ticking the DCO checkbox in the [pull request template](.github/PULL_REQUEST_TEMPLATE.md). Pull requests where it is not ticked are not merged.
+- Adding a `Signed-off-by: Your Name <email>` trailer to your commits (`git commit -s`) is welcome but not required.
+- In addition, the [GitHub Terms of Service (section D.6)](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service#6-contributions-under-repository-license) state that contributions to a public repository are licensed under the repository's license.
+
+No Contributor License Agreement (CLA) is needed.
+
+## Dependencies
+
+How the project selects, obtains and tracks dependencies:
+
+- **Selection.** A new runtime dependency needs a clear need that Drizzle ORM, `@forge/sql` or the platform do not already cover. The license must be compatible with MIT, and `npm run license:check` (run in CI) fails the build on GPL/LGPL/AGPL/SSPL-style licenses. Lean bundles are a requirement (see [REQUIREMENTS.md](REQUIREMENTS.md), NFR-9 and NFR-11), and optional features go into `forge-sql-orm-extra`, not core.
+- **Obtaining.** Only from the npm registry, through `npm ci` against the committed `package-lock.json` (in the root and in each package). CI installs with `--ignore-scripts`, so dependency install scripts do not run.
+- **Tracking.** Direct dependencies are declared in each `package.json`. `npm run knip` (run in CI) fails on unused or undeclared dependencies. Every release publishes an SPDX and a CycloneDX SBOM next to the signed package tarball (see [RELEASING.md](RELEASING.md)).
+- **Updating.** Dependency updates are applied automatically by the `autoupdate` workflows and merged by the `automerge` workflows only after the same quality gate as any pull request passes. GitHub Dependabot security updates and secret scanning are enabled for the repository. Known vulnerabilities in dependencies are fixed by upgrading, on a best-effort basis (see [SECURITY.md](SECURITY.md)).
+
 ## Pull Request Review Policy
 
 Forge SQL ORM is a solo-maintained open-source project. To keep review discipline strong without a team of human reviewers, every PR goes through an **automated review pipeline** whose comments are treated as binding review items.

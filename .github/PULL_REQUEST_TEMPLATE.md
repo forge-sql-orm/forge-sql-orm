@@ -22,3 +22,4 @@ Fixes # (issue)
 - [ ] I have run `npm run test` and coverage is sufficient (>80%)
 - [ ] I have added tests that prove my fix is effective or that my feature works
 - [ ] I have updated the documentation (if applicable)
+- [ ] I certify the [Developer Certificate of Origin](https://developercertificate.org/) for this contribution (see [CONTRIBUTING.md](../CONTRIBUTING.md#legal-right-to-contribute-dco))
