@@ -42,6 +42,8 @@ git clone https://github.com/forge-sql-orm/forge-sql-orm.git
 npm install
 ```
 
+**Optional: PlantUML.** Install [PlantUML](https://plantuml.com/) (`brew install plantuml` on macOS, which also needs Java; see the PlantUML site for other systems) only if you change a diagram. The diagram sources are `uml/*.puml` and the generated images are `img/*.png`. When a `.puml` file is part of a commit, the pre-commit hook renders it with `scripts/generate-uml.sh` and stages the PNG named after the source. Without `plantuml` installed that commit fails. Commits that do not touch `uml/*.puml` do not need it.
+
 ## Pre-commit Requirements
 
 Important: Simply running npm run test is NOT sufficient. Our pre-commit hook is strict and performs a full health check.
