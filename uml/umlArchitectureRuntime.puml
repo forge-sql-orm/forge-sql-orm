@@ -1,0 +1,54 @@
+@startuml
+!theme plain
+skinparam backgroundColor #FFFFFF
+skinparam componentStyle rectangle
+
+title Runtime Data Flow in Forge-SQL-ORM
+
+actor "End user" as User
+actor "App developer" as Dev
+component "Forge scheduler (optional)\nmigrations, query analysis" as Sched #FFF4E0
+
+package "Forge app (function runtime)" {
+  component "App resolvers / triggers" as App
+  component "forge-sql-orm\n(core)" as Core
+  database "Level 1 cache\n(in-memory, per invocation)" as Mem
+}
+
+component "Web trigger (dev/staging)\n- fetch schema\n- drop migrations\n- drop tables" as Web #F8C9C4
+
+package "Optional: forge-sql-orm-extra" #E3F2FD {
+  component "forge-sql-orm-extra" as Extra #BBDEFB
+  component "Rovo agent" as Rovo #BBDEFB
+  component "Forge scheduler (optional)\ncache cleanup" as SchedCache #BBDEFB
+  component "@forge/kvs" as KVS #BBDEFB
+  database "Forge KVS\n(Level 2 cache)" as Store #BBDEFB
+}
+
+package "Forge platform" {
+  component "@forge/sql" as FSQL
+  database "Forge SQL (TiDB)" as TiDB
+}
+
+User --> App : uses the app
+Dev --> App : schemas, migrations
+App --> Core : ORM API
+App --> Extra : ORM API
+Extra --> Core : extends
+Core --> FSQL : Drizzle driver\n(10 s timeout)
+FSQL --> TiDB : parameterized SQL
+Core --> Mem : Level 1 cache
+Extra --> KVS : Level 2 cache
+KVS --> Store
+Rovo --> Extra : Rovo action\n(read-only SELECT)
+Sched ..> Core : migrations,\nquery analysis
+SchedCache ..> Extra : clearCacheSchedulerTrigger
+Web ..> Core
+
+legend right
+  | <back:#BBDEFB>   </back> | optional: forge-sql-orm-extra |
+  | <back:#FFF4E0>   </back> | optional scheduler (migrations, query analysis) |
+  | <back:#F8C9C4>   </back> | development only |
+endlegend
+
+@enduml

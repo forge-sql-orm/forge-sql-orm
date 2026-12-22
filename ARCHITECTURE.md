@@ -6,76 +6,56 @@ This document describes the actors and actions in the Forge SQL ORM system. For 
 
 Forge SQL ORM is a set of npm libraries. They run **inside an Atlassian Forge app** (resolvers, triggers, scheduled triggers) and do not run any server of their own. The project's only runtime services are the ones provided by the Forge platform.
 
-| Package                   | Directory              | Runs where                                              |
-| ------------------------- | ---------------------- | ------------------------------------------------------- |
-| **`forge-sql-orm`**       | `src/`                 | Forge function runtime (inside the app developer's app) |
-| **`forge-sql-orm-extra`** | `forge-sql-orm-extra/` | Forge function runtime; adds global cache and Rovo      |
-| **`forge-sql-orm-cli`**   | `forge-sql-orm-cli/`   | Developer machine / CI only, never in a Forge app       |
+| Package                   | Directory              | Runs where                                                   |
+| ------------------------- | ---------------------- | ------------------------------------------------------------ |
+| **`forge-sql-orm`**       | `src/`                 | Forge function runtime (inside the app developer's app)      |
+| **`forge-sql-orm-extra`** | `forge-sql-orm-extra/` | Forge function runtime; optional; adds global cache and Rovo |
+| **`forge-sql-orm-cli`**   | `forge-sql-orm-cli/`   | Developer machine / CI only, never in a Forge app            |
 
 ## Actors
 
-| Actor                                     | Type              | Description                                                                                                                     |
-| ----------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| **App developer**                         | Human             | Writes a Forge app that depends on the packages, defines Drizzle schemas and migrations, runs the CLI.                          |
-| **End user**                              | Human             | Uses the Forge app (Jira, Confluence, ...). Reaches the ORM only through the app's own resolvers.                               |
-| **Forge app code**                        | Software          | The developer's resolvers and triggers. Calls the ORM API. The ORM trusts it, and does not authenticate callers.                |
-| **forge-sql-orm (core)**                  | Library           | Drizzle driver, query builder facade, migrations, Level 1 cache, optimistic locking, query analysis, TiDB helpers.              |
-| **forge-sql-orm-extra**                   | Library           | Everything in core plus Level 2 cache (Forge KVS), cache invalidation by SQL parsing, Rovo integration with row-level security. |
-| **forge-sql-orm-cli**                     | CLI tool          | Reads a MySQL/TiDB schema and generates Drizzle entities and migrations.                                                        |
-| **`@forge/sql`**                          | Platform SDK      | Executes SQL against Forge SQL (TiDB) for the installation. Authenticates and isolates tenants. Maintained by Atlassian.        |
-| **`@forge/kvs`**                          | Platform SDK      | Key-value / entity storage used by the Level 2 cache.                                                                           |
-| **Forge SQL (TiDB)**                      | Platform service  | Per-installation SQL database. Also provides system tables used for query analysis (slow query log, statement summary).         |
-| **Forge KVS**                             | Platform service  | Stores cache entries with a TTL. Expired entries are removed asynchronously by the platform.                                    |
-| **Forge scheduler / web trigger gateway** | Platform service  | Invokes scheduled triggers and web triggers defined in the app's `manifest.yml`.                                                |
-| **Rovo agent**                            | Platform service  | Calls Rovo actions that the extra package creates, to query data under row-level-security settings.                             |
-| **Maintainer**                            | Human             | Develops, reviews and releases the packages (see [GOVERNANCE.md](GOVERNANCE.md)).                                               |
-| **GitHub Actions (CI / release)**         | Software          | Builds, tests, scans and publishes. The release workflow signs assets and publishes to npm with provenance.                     |
-| **npm registry / GitHub Packages**        | External service  | Distribution channels for the packages.                                                                                         |
-| **Automated review tools**                | External services | CodeRabbit, Codacy, SonarCloud, Qlty, Snyk, DeepScan, REUSE. Review every pull request.                                         |
+| Actor                                      | Type              | Description                                                                                                                                                                   |
+| ------------------------------------------ | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **App developer**                          | Human             | Writes a Forge app that depends on the packages, defines Drizzle schemas and migrations, runs the CLI.                                                                        |
+| **End user**                               | Human             | Uses the Forge app (Jira, Confluence, ...). Reaches the ORM only through the app's own resolvers.                                                                             |
+| **Forge app code**                         | Software          | The developer's resolvers and triggers. Calls the ORM API. The ORM trusts it, and does not authenticate callers.                                                              |
+| **forge-sql-orm (core)**                   | Library           | Drizzle driver, query builder facade, migrations, Level 1 cache, optimistic locking, query analysis, TiDB helpers.                                                            |
+| **forge-sql-orm-extra (optional)**         | Library           | Everything in core plus Level 2 cache (Forge KVS), cache invalidation by SQL parsing, Rovo integration with row-level security.                                               |
+| **forge-sql-orm-cli**                      | CLI tool          | Reads a MySQL/TiDB schema and generates Drizzle entities and migrations.                                                                                                      |
+| **`@forge/sql`**                           | Platform SDK      | Executes SQL against Forge SQL (TiDB) for the installation. Authenticates and isolates tenants. Maintained by Atlassian.                                                      |
+| **`@forge/kvs` (extra only)**              | Platform SDK      | Key-value / entity storage used by the Level 2 cache.                                                                                                                         |
+| **Forge SQL (TiDB)**                       | Platform service  | Per-installation SQL database. Also provides system tables used for query analysis (slow query log, statement summary).                                                       |
+| **Forge KVS (extra only)**                 | Platform service  | Stores cache entries with a TTL. Expired entries are removed asynchronously by the platform.                                                                                  |
+| **Forge scheduler (optional), core**       | Platform service  | Invokes scheduled triggers defined in the app's `manifest.yml` for core features: migrations and query analysis. Used only if the app runs them on a schedule.                |
+| **Forge scheduler (optional), extra only** | Platform service  | Invokes `clearCacheSchedulerTrigger`, which deletes expired Level 2 cache entries. Used only with `forge-sql-orm-extra`.                                                      |
+| **Web triggers (development only)**        | Platform service  | Expose the development helpers `fetchSchemaWebTrigger`, `dropSchemaMigrations`, `dropTableSchemaMigrations`. The ORM refuses to run them outside `DEVELOPMENT` and `STAGING`. |
+| **Rovo agent (extra only)**                | Platform service  | Calls Rovo actions that the extra package creates, to query data under row-level-security settings.                                                                           |
+| **Maintainer**                             | Human             | Develops, reviews and releases the packages (see [GOVERNANCE.md](GOVERNANCE.md)).                                                                                             |
+| **GitHub Actions (CI / release)**          | Software          | Builds, tests, scans and publishes. The release workflow signs assets and publishes to npm with provenance.                                                                   |
+| **npm registry / GitHub Packages**         | External service  | Distribution channels for the packages.                                                                                                                                       |
+| **Automated review tools**                 | External services | CodeRabbit, Codacy, SonarCloud, Qlty, Snyk, DeepScan, REUSE. Review every pull request.                                                                                       |
 
 ## Runtime data flow
 
-```mermaid
-flowchart LR
-    User[End user] --> App[Forge app resolvers / triggers]
-    Dev[App developer] -->|schemas, migrations| App
-    App -->|ORM API| Core[forge-sql-orm]
-    App -->|ORM API| Extra[forge-sql-orm-extra]
-    Extra --> Core
-    Core -->|Drizzle driver| FSQL["@forge/sql"]
-    FSQL --> TiDB[(Forge SQL / TiDB)]
-    Core -->|Level 1 cache| Mem[(in-memory, per invocation)]
-    Extra -->|Level 2 cache| KVS["@forge/kvs"]
-    KVS --> Store[(Forge KVS)]
-    Rovo[Rovo agent] -->|Rovo action| Extra
-    Sched[Forge scheduler / web trigger] --> Core
-    Sched --> Extra
-```
+![Runtime data flow](img/umlArchitectureRuntime.png)
+
+_Source: [uml/umlArchitectureRuntime.puml](uml/umlArchitectureRuntime.puml) (PlantUML)._
 
 ### Actions
 
 1. **Query (read).** App code calls the ORM. The driver sends parameterized SQL to `@forge/sql`, with a 10-second timeout. If caching is enabled, the result is looked up first in the Level 1 cache (memory, one invocation) and, with the extra package, in the Level 2 cache (Forge KVS, keyed by a hash of the SQL and parameters, with a TTL).
 2. **Modify (insert, update, delete).** The driver executes the statement. Ordinary `update()` returns the plain Drizzle builder and performs no version check. Optimistic locking applies only to the versioned methods of `modifyWithVersioning()` (and `modifyWithVersioningAndEvictCache()`), for example `updateById`, which check the version column and increment it. Eviction happens only for modifications made with the eviction methods (`insertAndEvictCache`, `updateAndEvictCache`, `deleteAndEvictCache`) or inside a cache context (`*WithCacheContext`, which evicts once at the end of the context). They evict the entries of the affected tables from the local cache context and, with the extra package, from the Level 2 cache (the affected tables are found by parsing the SQL). Plain `insert()`, `update()` and `delete()` outside a cache context do **not** clear the global cache, so a later cacheable read can return the earlier value until its TTL expires.
-3. **Migrations.** `applySchemaMigrations` runs the app's migration list through `@forge/sql`'s migration runner from a web trigger or a scheduled trigger, and records the history in the database.
-4. **Query analysis.** Helpers read TiDB system tables (slow query log, statement summary) and run `EXPLAIN` to log performance data, optionally from a scheduled trigger.
-5. **Scheduled cache cleanup.** `clearCacheSchedulerTrigger` deletes expired entries from Forge KVS.
+3. **Migrations.** `applySchemaMigrations` runs the app's migration list through `@forge/sql`'s migration runner from an app function (for example a scheduled trigger), and records the history in the database.
+4. **Query analysis.** Helpers read TiDB system tables (slow query log, statement summary) and run `EXPLAIN` to log performance data, optionally from a scheduled trigger (the scheduler is optional).
+5. **Scheduled cache cleanup (optional, extra only).** `clearCacheSchedulerTrigger`, run by the optional Forge scheduler, deletes expired entries from Forge KVS.
 6. **Rovo.** The extra package creates Rovo actions that run read-only queries restricted by row-level-security settings configured by the app developer.
-7. **Development web triggers.** `fetchSchemaWebTrigger`, `dropSchemaMigrations`, `dropTableSchemaMigrations` read or drop schema objects. They run only when the Forge environment type is `DEVELOPMENT` or `STAGING` and return HTTP 500 otherwise.
+7. **Development web triggers (development only).** `fetchSchemaWebTrigger`, `dropSchemaMigrations`, `dropTableSchemaMigrations` read or drop schema objects. They run only when the Forge environment type is `DEVELOPMENT` or `STAGING` and return HTTP 500 otherwise.
 
 ## Development-time and supply-chain flow
 
-```mermaid
-flowchart LR
-    Contributor -->|pull request| GH[GitHub repository, protected master]
-    GH --> CI[GitHub Actions: lint, knip, tests, coverage, license check]
-    Reviewers[Automated review tools] --> GH
-    CI --> Merge[Merge to master]
-    Maintainer -->|manual dispatch| Release[Release workflow]
-    Release -->|npm publish --provenance| NPM[npm registry]
-    Release -->|tarballs, SBOMs, SHA256SUMS, Sigstore signatures| GHR[GitHub Release]
-    DevCLI[App developer + CLI] -->|reads schema| DB[(MySQL / TiDB)]
-    DevCLI -->|generates| Files[Drizzle entities and migrations]
-```
+![Development-time and supply-chain flow](img/umlArchitectureSupplyChain.png)
+
+_Source: [uml/umlArchitectureSupplyChain.puml](uml/umlArchitectureSupplyChain.puml) (PlantUML)._
 
 1. **Contribute.** A contributor opens a pull request. Required status checks and the automated review pipeline run; every comment must be resolved by the maintainer before merging (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 2. **Release.** The maintainer starts the release workflow manually. It builds the three packages, creates SBOMs, publishes to npm with provenance, and attaches tarballs, SBOMs, `SHA256SUMS.txt` and Sigstore bundles to the GitHub Release (see [RELEASING.md](RELEASING.md)).
