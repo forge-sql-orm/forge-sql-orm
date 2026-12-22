@@ -11,6 +11,7 @@ preserved verbatim. The project follows [Semantic Versioning](https://semver.org
 🔒 Security
 
 - Development-only web triggers (`fetchSchemaWebTrigger`, `dropSchemaMigrations`, `dropTableSchemaMigrations`) now work only in `DEVELOPMENT` and `STAGING`. In any other environment they return HTTP 500.
+- The scheduled dependency autoupdate (`autoupdate.sh`) now installs with `npm i --ignore-scripts`, so install scripts of newly published dependencies do not run in that job. No change to the published packages.
 
 🔧 Changes
 
