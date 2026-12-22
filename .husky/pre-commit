@@ -5,6 +5,9 @@ echo '🔍 Running forge-sql-orm checks...'
 echo '➡️ lint-staged (forge-sql-orm)'
 npx lint-staged || { echo '❌ lint-staged failed for resolver'; exit 1; }
 
+echo '➡️ PlantUML diagrams (uml/*.{txt,puml} -> img/*.png)'
+sh scripts/generate-uml.sh || { echo '❌ PlantUML generation failed'; exit 1; }
+
 echo '➡️ typecheck (forge-sql-orm)'
 npm run build || { echo '❌ build failed'; exit 1; }
 
