@@ -8,6 +8,9 @@
 [![npm downloads (CLI)](https://img.shields.io/npm/dm/forge-sql-orm-cli?label=cli%20downloads)](https://www.npmjs.com/package/forge-sql-orm-cli)
 
 [![forge-sql-orm CI](https://github.com/forge-sql-orm/forge-sql-orm/actions/workflows/node.js.yml/badge.svg)](https://github.com/forge-sql-orm/forge-sql-orm/actions/workflows/node.js.yml)
+[![OpenSSF Baseline](https://www.bestpractices.dev/projects/16030/baseline)](https://www.bestpractices.dev/projects/16030)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/16030/badge)](https://www.bestpractices.dev/projects/16030)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/forge-sql-orm/forge-sql-orm/badge)](https://scorecard.dev/viewer/?uri=github.com/forge-sql-orm/forge-sql-orm)
 
 [![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=forge-sql-orm_forge-sql-orm&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=forge-sql-orm_forge-sql-orm)
 [![Code Coverage](https://qlty.sh/gh/forge-sql-orm/projects/forge-sql-orm/coverage.svg)](https://qlty.sh/gh/forge-sql-orm/projects/forge-sql-orm)
@@ -22,11 +25,6 @@
 [![Snyk Vulnerabilities](https://snyk.io/test/github/forge-sql-orm/forge-sql-orm/badge.svg)](https://snyk.io/test/github/forge-sql-orm/forge-sql-orm)
 [![Maintainability](https://qlty.sh/gh/forge-sql-orm/projects/forge-sql-orm/maintainability.svg)](https://qlty.sh/gh/forge-sql-orm/projects/forge-sql-orm)
 [![Socket Badge](https://badge.socket.dev/npm/package/forge-sql-orm/latest)](https://badge.socket.dev/npm/package/forge-sql-orm/latest)
-[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/16030/badge)](https://www.bestpractices.dev/projects/16030)
-[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/forge-sql-orm/forge-sql-orm/badge)](https://scorecard.dev/viewer/?uri=github.com/forge-sql-orm/forge-sql-orm)
-
-[![LoC (full)](https://raw.githubusercontent.com/forge-sql-orm/forge-sql-orm/badges/loc-full.svg)](https://github.com/forge-sql-orm/forge-sql-orm/actions/workflows/badge.yml)
-[![LoC (src)](https://raw.githubusercontent.com/forge-sql-orm/forge-sql-orm/badges/loc-src.svg)](https://github.com/forge-sql-orm/forge-sql-orm/actions/workflows/badge.yml)
 
 [![License](https://img.shields.io/github/license/forge-sql-orm/forge-sql-orm)](https://github.com/forge-sql-orm/forge-sql-orm/blob/master/LICENSE)
 [![REUSE status](https://api.reuse.software/badge/github.com/forge-sql-orm/forge-sql-orm)](https://api.reuse.software/info/github.com/forge-sql-orm/forge-sql-orm)
@@ -2609,3 +2607,6 @@ See [forge-sql-orm-extra README](forge-sql-orm-extra/README.md) for the full lis
 
 This project is licensed under the **MIT License**.  
 Feel free to use it for commercial and personal projects.
+
+[![LoC (full)](https://raw.githubusercontent.com/forge-sql-orm/forge-sql-orm/badges/loc-full.svg)](https://github.com/forge-sql-orm/forge-sql-orm/actions/workflows/badge.yml)
+[![LoC (src)](https://raw.githubusercontent.com/forge-sql-orm/forge-sql-orm/badges/loc-src.svg)](https://github.com/forge-sql-orm/forge-sql-orm/actions/workflows/badge.yml)
