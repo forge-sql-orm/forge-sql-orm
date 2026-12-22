@@ -60,10 +60,22 @@ Neither a PoC nor a fix is strictly required: a clear description is enough for 
 
 ### Our Security Pledge
 
-1. **Response:** This project is maintained by a single person, so we cannot promise a strict SLA. We will do our best to acknowledge your report within a few days (usually within 48 hours), and will let you know if it takes longer, for example during holidays or time off.
+1. **Response:** We will acknowledge your report within **7 days**. This project is maintained by a single person, so if the maintainer is unavailable (for example during holidays or time off), we will tell you in advance where possible.
 2. **Investigation:** We will investigate the issue and keep you updated on the progress.
-3. **Fix:** Once the vulnerability is confirmed, we will release a patch as quickly as possible.
+3. **Fix:** Within **30 days** of your report we will either release a fix or send you a status update with the reason for the delay and an expected date. Once the vulnerability is confirmed, we will release a patch as quickly as possible.
 4. **Disclosure:** We will not disclose the issue publicly until a fix is available.
 5. **Credit:** With your consent, we will credit you in the release notes, CHANGELOG and the GitHub Security Advisory for a confirmed vulnerability. Let us know if you prefer to remain anonymous.
+
+## Disclosure of Vulnerabilities
+
+Confirmed vulnerabilities in the in-scope packages are published publicly once a fix is available, so that consumers can find out whether they are affected:
+
+- **GitHub Security Advisory** in this repository ([Security Advisories](https://github.com/forge-sql-orm/forge-sql-orm/security/advisories)). Each advisory lists the affected package and versions, the patched version, a description of the impact and how to tell whether you are affected, and mitigation or upgrade instructions. A CVE identifier is requested through GitHub for confirmed vulnerabilities.
+- **[CHANGELOG.md](CHANGELOG.md) and GitHub Release notes** of the fixed version, under the "🔒 Security" heading.
+- **npm deprecation notice** on affected versions when upgrading is the only mitigation.
+
+Status: no vulnerabilities have been reported or published for this project so far (the Security Advisories list is empty).
+
+The project's own threat analysis is in [SECURITY_ASSESSMENT.md](SECURITY_ASSESSMENT.md).
 
 Thank you for helping keep Forge SQL ORM safe!

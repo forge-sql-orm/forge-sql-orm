@@ -11,11 +11,18 @@ preserved verbatim. The project follows [Semantic Versioning](https://semver.org
 🔒 Security
 
 - Development-only web triggers (`fetchSchemaWebTrigger`, `dropSchemaMigrations`, `dropTableSchemaMigrations`) now work only in `DEVELOPMENT` and `STAGING`. In any other environment they return HTTP 500.
+- The scheduled dependency autoupdate (`autoupdate.sh`) now installs with `npm i --ignore-scripts`, so install scripts of newly published dependencies do not run in that job. No change to the published packages.
 
 🔧 Changes
 
 - `fetchSchemaWebTrigger` no longer uses `SHOW CREATE TABLE` (rejected by Forge SQL). It builds `CREATE TABLE` from `INFORMATION_SCHEMA` instead. Table options and column collation are not included, and expression indexes are skipped.
 - Release workflow: `npm publish --provenance` now runs as its own step. No change to the published package.
+
+📚 Documentation
+
+- New [`GOVERNANCE.md`](GOVERNANCE.md) (project members, roles and responsibilities), [`ARCHITECTURE.md`](ARCHITECTURE.md) (actors and data flows) and [`SECURITY_ASSESSMENT.md`](SECURITY_ASSESSMENT.md) (threat analysis).
+- `SECURITY.md` now states response times (acknowledgement within 7 days, fix or status update within 30 days) and where confirmed vulnerabilities are published.
+- `CONTRIBUTING.md` now describes the DCO certification for contributions and how dependencies are selected, obtained and tracked. The pull request template has a DCO checkbox.
 
 🧹 Examples
 
