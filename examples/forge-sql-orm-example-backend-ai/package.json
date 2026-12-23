@@ -9,7 +9,7 @@
     "@forge/sql": "^4.0.13",
     "drizzle-orm": "^0.45.4",
     "forge-sql-orm": "^2.2.9",
-    "minisearch": "^7.2.0"
+    "minisearch": "^7.3.0"
   },
   "scripts": {
     "models:download": "node ../../scripts/download-backend-ai-models.mjs",
