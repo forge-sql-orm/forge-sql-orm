@@ -52,7 +52,7 @@
     "fast-check": "^5.0.1",
     "globals": "^17.15.1",
     "husky": "^9.1.7",
-    "knip": "^6.57.0",
+    "knip": "^6.58.0",
     "prettier": "^3.10.3",
     "typescript": "^6.0.3",
     "vitest": "^5.1.2"
