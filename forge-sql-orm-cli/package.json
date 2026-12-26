@@ -50,7 +50,7 @@
     "drizzle-kit": "^0.31.11",
     "drizzle-orm": "^0.45.4",
     "forge-sql-orm": "^2.2.9",
-    "inquirer": "^16.0.2",
+    "inquirer": "^16.0.3",
     "mysql2": "^3.27.0",
     "reflect-metadata": "^0.2.2",
     "uuid": "^14.0.3"
