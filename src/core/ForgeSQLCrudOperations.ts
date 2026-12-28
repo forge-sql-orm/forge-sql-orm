@@ -5,7 +5,7 @@ import { ForgeSqlOrmOptions } from "..";
 import { VerioningModificationForgeSQL, ForgeSqlOperation } from "./ForgeSQLQueryBuilder";
 import { AnyMySqlTable } from "drizzle-orm/mysql-core";
 import type { MySqlUpdateSetSource } from "drizzle-orm/mysql-core/query-builders/update";
-import { and, AnyColumn, eq, InferInsertModel, SQL } from "drizzle-orm";
+import { and, AnyColumn, eq, getTableName, InferInsertModel, SQL } from "drizzle-orm";
 import { getPrimaryKeys, getTableMetadata } from "../utils";
 import { OptimisticLockingError, runInVersioningContext } from "../utils/versioningContextUtils";
 import { saveTableIfInsideCacheContext } from "../utils/cacheContextUtils";
@@ -489,7 +489,8 @@ export class ForgeSQLCrudOperations implements VerioningModificationForgeSQL {
     const primaryKeys = this.getPrimaryKeys(schema);
     const [primaryKeyName, primaryKeyColumn] = primaryKeys[0];
 
-    const resultQuery = this.forgeOperations
+    // the lookup is by primary key, so at most one row is returned
+    const [model] = await this.forgeOperations
       .select({
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Drizzle .select() requires SQLWrapper-typed columns; AnyColumn from getPrimaryKeys/columns isn't structurally accepted here
         [primaryKeyName]: primaryKeyColumn as any,
@@ -499,10 +500,8 @@ export class ForgeSQLCrudOperations implements VerioningModificationForgeSQL {
       .from(schema)
       .where(eq(primaryKeyColumn, primaryKeyValues[primaryKeyName]));
 
-    const model = await this.forgeOperations.fetch().executeQueryOnlyOne(resultQuery);
-
     if (!model) {
-      throw new Error(`Record not found in table ${schema}`);
+      throw new Error(`Record not found in table ${getTableName(schema)}`);
     }
 
     return model as Awaited<T> extends unknown[] ? Awaited<T>[number] : Awaited<T>;
