@@ -13,6 +13,10 @@ preserved verbatim. The project follows [Semantic Versioning](https://semver.org
 - Development-only web triggers (`fetchSchemaWebTrigger`, `dropSchemaMigrations`, `dropTableSchemaMigrations`) now work only in `DEVELOPMENT` and `STAGING`. In any other environment they return HTTP 500.
 - The scheduled dependency autoupdate (`autoupdate.sh`) now installs with `npm i --ignore-scripts`, so install scripts of newly published dependencies do not run in that job. No change to the published packages.
 
+✨ Features
+
+- Optimistic locking in native Drizzle style.
+
 🔧 Changes
 
 - `fetchSchemaWebTrigger` no longer uses `SHOW CREATE TABLE` (rejected by Forge SQL). It builds `CREATE TABLE` from `INFORMATION_SCHEMA` instead. Table options and column collation are not included, and expression indexes are skipped.

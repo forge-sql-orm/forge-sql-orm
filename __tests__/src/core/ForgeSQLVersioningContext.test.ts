@@ -1,0 +1,473 @@
+// SPDX-FileCopyrightText: 2025 Vasyl Zakharchenko
+// SPDX-License-Identifier: MIT
+
+import { describe, it, expect, beforeEach, vi } from "vitest";
+
+vi.useFakeTimers();
+vi.setSystemTime(new Date("2023-04-12 00:00:01"));
+
+vi.mock("@forge/sql", () => ({
+  sql: {
+    prepare: vi.fn((query: string) => {
+      const mockResult = {
+        query: "MOCK_QUERY",
+        _params: [],
+        remoteSqlApi: "",
+        params: [],
+        bindParams: vi.fn().mockImplementation((params) => {
+          mockResult.params = params;
+          return mockResult;
+        }),
+        execute: vi.fn().mockResolvedValue({ rows: { affectedRows: 1, insertId: 1 } }),
+      } as any;
+      return mockResult;
+    }),
+  },
+}));
+
+import { sql } from "@forge/sql";
+import { and, eq, inArray, or } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/mysql-proxy";
+import ForgeSQLORM, {
+  ForgeSqlOperation,
+  forgeDriver,
+  patchDbWithSelectAliased,
+} from "../../../src";
+import { testEntity } from "../../entities/TestEntity";
+import { testEntityVersion } from "../../entities/TestEntityVersion";
+import { testEntityDateVersion } from "../../entities/TestEntityDateVersion";
+import { TestEntityVersionDifferentField as testEntityVersionDifferentField } from "../../entities/TestEntityVersionDifferentField";
+import {
+  collectAndEqualityColumns,
+  versioningApplicationContext,
+} from "../../../src/utils/versioningContextUtils";
+
+const additionalMetadata = {
+  test_entity_version: {
+    tableName: "test_entity_version",
+    versionField: { fieldName: "version" },
+  },
+  test_entity_date_version: {
+    tableName: "test_entity_date_version",
+    versionField: { fieldName: "version" },
+  },
+  test_entity_diff_version: {
+    tableName: "test_entity_diff_version",
+    versionField: { fieldName: "version_different_field" },
+  },
+};
+
+function lastQuery(): { query: string; params: unknown[] } {
+  const calls = vi.mocked(sql.prepare).mock.calls;
+  const index = calls.length - 1;
+  const prepared = vi.mocked(sql.prepare).mock.results[index].value;
+  return {
+    query: calls[index][0],
+    params: prepared.bindParams.mock.calls[0] ?? [],
+  };
+}
+
+describe("Versioning context (Drizzle-style optimistic locking)", () => {
+  let forgeSQL: ForgeSqlOperation;
+
+  beforeEach(() => {
+    vi.mocked(sql.prepare).mockClear();
+    forgeSQL = new ForgeSQLORM({ additionalMetadata });
+  });
+
+  describe("outside of versioning context", () => {
+    it("update is not changed", async () => {
+      await forgeSQL
+        .update(testEntityVersion)
+        .set({ name: "New" })
+        .where(eq(testEntityVersion.id, 1));
+      const { query, params } = lastQuery();
+      expect(query).toBe(
+        "update `test_entity_version` set `name` = ? where `test_entity_version`.`id` = ?",
+      );
+      expect(params).toEqual(["New", 1]);
+    });
+
+    it("insert and delete are not changed", async () => {
+      await forgeSQL.insert(testEntityVersion).values({ id: 1, name: "Test" });
+      expect(lastQuery().query).toBe(
+        "insert into `test_entity_version` (`id`, `name`, `version`) values (?, ?, default)",
+      );
+      await forgeSQL.delete(testEntityVersion).where(eq(testEntityVersion.id, 1));
+      expect(lastQuery().query).toBe(
+        "delete from `test_entity_version` where `test_entity_version`.`id` = ?",
+      );
+    });
+  });
+
+  describe("inside versioning context", () => {
+    it("update bumps numeric version and checks id + version", async () => {
+      await forgeSQL.executeWithVersioningContext(async () => {
+        await forgeSQL
+          .update(testEntityVersion)
+          .set({ name: "New" })
+          .where(and(eq(testEntityVersion.id, 1), eq(testEntityVersion.version, 5)));
+      });
+      const { query, params } = lastQuery();
+      expect(query).toBe(
+        "update `test_entity_version` set `name` = ?, `version` = `test_entity_version`.`version` + 1 where (`test_entity_version`.`id` = ? and `test_entity_version`.`version` = ?)",
+      );
+      expect(params).toEqual(["New", 1, 5]);
+    });
+
+    it("update sets new Date for datetime version", async () => {
+      await forgeSQL.executeWithVersioningContext(async () => {
+        await forgeSQL
+          .update(testEntityDateVersion)
+          .set({ name: "New" })
+          .where(
+            and(
+              eq(testEntityDateVersion.version, new Date("2000-01-01 00:00:00")),
+              eq(testEntityDateVersion.id, 1),
+            ),
+          );
+      });
+      const { query, params } = lastQuery();
+      expect(query).toBe(
+        "update `test_entity_date_version` set `name` = ?, `version` = ? where (`test_entity_date_version`.`version` = ? and `test_entity_date_version`.`id` = ?)",
+      );
+      expect(params).toEqual(["New", "2023-04-12 00:00:01.000", "2000-01-01 00:00:00.000", 1]);
+    });
+
+    it("update works with a version column whose name differs from the property", async () => {
+      await forgeSQL.executeWithVersioningContext(async () => {
+        await forgeSQL
+          .update(testEntityVersionDifferentField)
+          .set({ name: "New" })
+          .where(
+            and(
+              eq(testEntityVersionDifferentField.id, 1),
+              eq(testEntityVersionDifferentField.version, 7),
+            ),
+          );
+      });
+      const { query, params } = lastQuery();
+      expect(query).toBe(
+        "update `test_entity_diff_version` set `name` = ?, `version_different_field` = `test_entity_diff_version`.`version_different_field` + 1 where (`test_entity_diff_version`.`id` = ? and `test_entity_diff_version`.`version_different_field` = ?)",
+      );
+      expect(params).toEqual(["New", 1, 7]);
+    });
+
+    it("update keeps a version value explicitly passed in set()", async () => {
+      await forgeSQL.executeWithVersioningContext(async () => {
+        await forgeSQL
+          .update(testEntityVersion)
+          .set({ name: "New", version: 100 })
+          .where(and(eq(testEntityVersion.id, 1), eq(testEntityVersion.version, 5)));
+      });
+      const { query, params } = lastQuery();
+      expect(query).toBe(
+        "update `test_entity_version` set `name` = ?, `version` = ? where (`test_entity_version`.`id` = ? and `test_entity_version`.`version` = ?)",
+      );
+      expect(params).toEqual(["New", 100, 1, 5]);
+    });
+
+    it("delete checks id + version", async () => {
+      await forgeSQL.executeWithVersioningContext(async () => {
+        await forgeSQL
+          .delete(testEntityVersion)
+          .where(and(eq(testEntityVersion.id, 1), eq(testEntityVersion.version, 5)));
+      });
+      const { query, params } = lastQuery();
+      expect(query).toBe(
+        "delete from `test_entity_version` where (`test_entity_version`.`id` = ? and `test_entity_version`.`version` = ?)",
+      );
+      expect(params).toEqual([1, 5]);
+    });
+
+    it("insert initializes numeric version", async () => {
+      await forgeSQL.executeWithVersioningContext(async () => {
+        await forgeSQL.insert(testEntityVersion).values({ id: 1, name: "Test", version: 50 });
+      });
+      const { query, params } = lastQuery();
+      expect(query).toBe(
+        "insert into `test_entity_version` (`id`, `name`, `version`) values (?, ?, ?)",
+      );
+      expect(params).toEqual([1, "Test", 1]);
+    });
+
+    it("insert initializes datetime version for every row of a batch", async () => {
+      await forgeSQL.executeWithVersioningContext(async () => {
+        await forgeSQL
+          .insert(testEntityDateVersion)
+          .values([{ id: 1, name: "A" } as any, { id: 2, name: "B" } as any]);
+      });
+      const { query, params } = lastQuery();
+      expect(query).toBe(
+        "insert into `test_entity_date_version` (`id`, `name`, `version`) values (?, ?, ?), (?, ?, ?)",
+      );
+      expect(params).toEqual([
+        1,
+        "A",
+        "2023-04-12 00:00:01.000",
+        2,
+        "B",
+        "2023-04-12 00:00:01.000",
+      ]);
+    });
+
+    it("insert onDuplicateKeyUpdate bumps version", async () => {
+      await forgeSQL.executeWithVersioningContext(async () => {
+        await forgeSQL
+          .insert(testEntityVersion)
+          .values({ id: 1, name: "Test" })
+          .onDuplicateKeyUpdate({ set: { name: "Test" } });
+      });
+      const { query, params } = lastQuery();
+      expect(query).toBe(
+        "insert into `test_entity_version` (`id`, `name`, `version`) values (?, ?, ?) on duplicate key update `name` = ?, `version` = `test_entity_version`.`version` + 1",
+      );
+      expect(params).toEqual([1, "Test", 1, "Test"]);
+    });
+
+    it("works with the patched drizzle *AndEvictCache / *WithCacheContext builders", async () => {
+      const db = patchDbWithSelectAliased(drizzle(forgeDriver), {
+        additionalMetadata,
+        cacheImplementation: {
+          getQueryResultsFromCache: vi.fn().mockResolvedValue(undefined),
+          setQueryResult: vi.fn().mockResolvedValue(undefined),
+          clearTablesCache: vi.fn().mockResolvedValue(undefined),
+          clearExpiredCache: vi.fn().mockResolvedValue(undefined),
+        },
+      });
+      const patched = db as any;
+      await versioningApplicationContext.run({ enabled: true }, async () => {
+        await patched
+          .updateAndEvictCache(testEntityVersion)
+          .set({ name: "New" })
+          .where(and(eq(testEntityVersion.id, 1), eq(testEntityVersion.version, 5)));
+        expect(lastQuery().query).toContain("`version` = `test_entity_version`.`version` + 1");
+        await patched
+          .deleteWithCacheContext(testEntityVersion)
+          .where(and(eq(testEntityVersion.id, 1), eq(testEntityVersion.version, 5)));
+        expect(lastQuery().query).toContain("`test_entity_version`.`version` = ?");
+        await patched.insertAndEvictCache(testEntityVersion).values({ id: 1, name: "T" });
+        expect(lastQuery().params).toEqual([1, "T", 1]);
+      });
+    });
+
+    it("returns the value of the callback", async () => {
+      const result = await forgeSQL.executeWithVersioningContextAndReturnValue(async () => {
+        await forgeSQL
+          .delete(testEntityVersion)
+          .where(and(eq(testEntityVersion.id, 1), eq(testEntityVersion.version, 5)));
+        return "done";
+      });
+      expect(result).toBe("done");
+    });
+
+    it("is active only inside the callback", async () => {
+      expect(versioningApplicationContext.getStore()).toBeUndefined();
+      await forgeSQL.executeWithVersioningContext(async () => {
+        expect(versioningApplicationContext.getStore()).toBeDefined();
+      });
+      expect(versioningApplicationContext.getStore()).toBeUndefined();
+    });
+  });
+
+  describe("where validation inside versioning context", () => {
+    const run = (fn: () => Promise<unknown>) =>
+      forgeSQL.executeWithVersioningContext(async () => {
+        await fn();
+      });
+
+    it("throws when update has no where", async () => {
+      await expect(
+        run(() => forgeSQL.update(testEntityVersion).set({ name: "New" })),
+      ).rejects.toThrow("must be built only from AND-ed eq() conditions");
+      expect(vi.mocked(sql.prepare)).not.toHaveBeenCalled();
+    });
+
+    it("throws when delete has no where", async () => {
+      await expect(run(() => forgeSQL.delete(testEntityVersion))).rejects.toThrow(
+        "Versioning context",
+      );
+      expect(vi.mocked(sql.prepare)).not.toHaveBeenCalled();
+    });
+
+    it("throws when version is missing in where", async () => {
+      await expect(
+        run(() =>
+          forgeSQL
+            .update(testEntityVersion)
+            .set({ name: "New" })
+            .where(eq(testEntityVersion.id, 1)),
+        ),
+      ).rejects.toThrow("eq(<version>, version)");
+      expect(vi.mocked(sql.prepare)).not.toHaveBeenCalled();
+    });
+
+    it("throws when primary key is missing in where", async () => {
+      await expect(
+        run(() => forgeSQL.delete(testEntityVersion).where(eq(testEntityVersion.version, 5))),
+      ).rejects.toThrow("eq(<id>, id)");
+    });
+
+    it("throws when conditions are combined with OR", async () => {
+      await expect(
+        run(() =>
+          forgeSQL
+            .delete(testEntityVersion)
+            .where(or(eq(testEntityVersion.id, 1), eq(testEntityVersion.version, 5))),
+        ),
+      ).rejects.toThrow("Versioning context");
+    });
+
+    it("throws when version is not compared by equality", async () => {
+      await expect(
+        run(() =>
+          forgeSQL
+            .delete(testEntityVersion)
+            .where(and(eq(testEntityVersion.id, 1), inArray(testEntityVersion.version, [5, 6]))),
+        ),
+      ).rejects.toThrow("Versioning context");
+    });
+
+    it("does not touch tables without a version field", async () => {
+      await forgeSQL.executeWithVersioningContext(async () => {
+        await forgeSQL.update(testEntity).set({ name: "New" }).where(eq(testEntity.id, 1));
+        await forgeSQL.delete(testEntity).where(eq(testEntity.id, 1));
+      });
+      const queries = vi.mocked(sql.prepare).mock.calls.map((c) => c[0]);
+      expect(queries).toEqual([
+        "update `test_entity` set `name` = ? where `test_entity`.`id` = ?",
+        "delete from `test_entity` where `test_entity`.`id` = ?",
+      ]);
+    });
+
+    it("is skipped when disableOptimisticLocking is true", async () => {
+      // ForgeSQLORM is a singleton, so build a separate patched drizzle instance
+      const patched = patchDbWithSelectAliased(drizzle(forgeDriver), {
+        additionalMetadata,
+        disableOptimisticLocking: true,
+      }) as any;
+      await versioningApplicationContext.run({ enabled: true }, async () => {
+        await patched
+          .updateWithCacheContext(testEntityVersion)
+          .set({ name: "New" })
+          .where(eq(testEntityVersion.id, 1));
+      });
+      expect(lastQuery().query).toBe(
+        "update `test_entity_version` set `name` = ? where `test_entity_version`.`id` = ?",
+      );
+    });
+  });
+
+  describe("conflict detection", () => {
+    const noRowsAffected = () =>
+      vi.mocked(sql.prepare).mockImplementationOnce(
+        () =>
+          ({
+            query: "MOCK_QUERY",
+            params: [],
+            bindParams: vi.fn().mockReturnThis(),
+            execute: vi.fn().mockResolvedValue({ rows: { affectedRows: 0, insertId: 0 } }),
+          }) as any,
+      );
+
+    it("update throws Optimistic locking failed when no row was affected", async () => {
+      noRowsAffected();
+      await expect(
+        forgeSQL.executeWithVersioningContext(async () => {
+          await forgeSQL
+            .update(testEntityVersion)
+            .set({ name: "New" })
+            .where(and(eq(testEntityVersion.id, 1), eq(testEntityVersion.version, 4)));
+        }),
+      ).rejects.toThrow(
+        "Optimistic locking failed: record in table test_entity_version has been modified",
+      );
+    });
+
+    it("delete throws Optimistic locking failed when no row was affected", async () => {
+      noRowsAffected();
+      await expect(
+        forgeSQL.executeWithVersioningContext(async () => {
+          await forgeSQL
+            .delete(testEntityVersion)
+            .where(and(eq(testEntityVersion.id, 1), eq(testEntityVersion.version, 4)));
+        }),
+      ).rejects.toThrow("Optimistic locking failed");
+    });
+
+    it("update with zero affected rows is not an error outside the context", async () => {
+      noRowsAffected();
+      await expect(
+        forgeSQL.update(testEntityVersion).set({ name: "New" }).where(eq(testEntityVersion.id, 1)),
+      ).resolves.toBeDefined();
+    });
+  });
+
+  describe("modifyWithVersioning() built on the versioning context", () => {
+    it("deleteById keeps the original error message on conflict", async () => {
+      // 1st call: select of the current version, 2nd call: delete without affected rows
+      vi.mocked(sql.prepare).mockImplementationOnce(
+        () =>
+          ({
+            query: "MOCK_QUERY",
+            params: [],
+            bindParams: vi.fn().mockReturnThis(),
+            execute: vi.fn().mockResolvedValue({ rows: [{ id: 1, version: 5 }] }),
+          }) as any,
+      );
+      vi.mocked(sql.prepare).mockImplementationOnce(
+        () =>
+          ({
+            query: "MOCK_QUERY",
+            params: [],
+            bindParams: vi.fn().mockReturnThis(),
+            execute: vi.fn().mockResolvedValue({ rows: { affectedRows: 0, insertId: 0 } }),
+          }) as any,
+      );
+      await expect(
+        forgeSQL.modifyWithVersioning().deleteById(1, testEntityVersion),
+      ).rejects.toThrow("Optimistic locking failed: record with primary key 1 has been modified");
+    });
+
+    it("insert with updateIfExists keeps the explicit version in the duplicate update", async () => {
+      await forgeSQL
+        .modifyWithVersioning()
+        .insert(testEntityVersion, [{ id: 1, name: "Test" }], true);
+      const { query, params } = lastQuery();
+      expect(query).toBe(
+        "insert into `test_entity_version` (`id`, `name`, `version`) values (?, ?, ?) on duplicate key update `id` = `test_entity_version`.`id`, `name` = `test_entity_version`.`name`, `version` = `test_entity_version`.`version`",
+      );
+      expect(params).toEqual([1, "Test", 1]);
+    });
+
+    it("the versioning context does not leak after modifyWithVersioning() calls", async () => {
+      await forgeSQL.modifyWithVersioning().insert(testEntityVersion, [{ id: 1, name: "Test" }]);
+      expect(versioningApplicationContext.getStore()).toBeUndefined();
+    });
+  });
+
+  describe("collectAndEqualityColumns", () => {
+    it("returns columns of AND-ed equality conditions", () => {
+      const where = and(eq(testEntityVersion.id, 1), eq(testEntityVersion.version, 2))!;
+      expect(collectAndEqualityColumns(where)).toEqual([
+        testEntityVersion.id,
+        testEntityVersion.version,
+      ]);
+    });
+
+    it("supports nested and()", () => {
+      const where = and(
+        and(eq(testEntityVersion.id, 1), eq(testEntityVersion.name, "a")),
+        eq(testEntityVersion.version, 2),
+      )!;
+      expect(collectAndEqualityColumns(where)).toHaveLength(3);
+    });
+
+    it("returns undefined for OR / IN", () => {
+      expect(
+        collectAndEqualityColumns(or(eq(testEntityVersion.id, 1), eq(testEntityVersion.id, 2))!),
+      ).toBeUndefined();
+      expect(collectAndEqualityColumns(inArray(testEntityVersion.id, [1, 2]))).toBeUndefined();
+    });
+  });
+});

@@ -7,3 +7,4 @@ export * from "./cacheUtils";
 export * from "./metadataContextUtils";
 export * from "./cacheContextUtils";
 export * from "./errorUtils";
+export * from "./versioningContextUtils";

@@ -6,6 +6,7 @@ import { VerioningModificationForgeSQL, ForgeSqlOperation } from "./ForgeSQLQuer
 import { AnyMySqlTable } from "drizzle-orm/mysql-core";
 import { and, AnyColumn, eq, InferInsertModel, SQL } from "drizzle-orm";
 import { getPrimaryKeys, getTableMetadata } from "../utils";
+import { OptimisticLockingError, runInVersioningContext } from "../utils/versioningContextUtils";
 import { saveTableIfInsideCacheContext } from "../utils/cacheContextUtils";
 
 /**
@@ -52,29 +53,27 @@ export class ForgeSQLCrudOperations implements VerioningModificationForgeSQL {
     const { tableName, columns } = getTableMetadata(schema);
     const versionMetadata = this.validateVersionField(tableName, columns);
 
-    // Prepare models with version field if needed
-    const preparedModels = models.map((model) =>
-      this.prepareModelWithVersion(model, versionMetadata, columns),
-    );
+    // The version field is initialized by the versioning context (see executeWithVersioningContext)
+    const duplicateUpdateKeys = Object.keys(models[0]);
+    if (versionMetadata && !duplicateUpdateKeys.includes(versionMetadata.fieldName)) {
+      duplicateUpdateKeys.push(versionMetadata.fieldName);
+    }
 
-    // Build insert query
+    const result = await runInVersioningContext(async () => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Drizzle's .values() expects InferInsertModel<T>[] but models are passed through unchanged for batch insert
+      const queryBuilder = this.forgeOperations.insert(schema).values(models as any);
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Drizzle's .values() expects InferInsertModel<T>[] but `preparedModels` is a partial map for batch insert
-    const queryBuilder = this.forgeOperations.insert(schema).values(preparedModels as any);
-
-    // Add onDuplicateKeyUpdate if needed
-    const finalQuery = updateIfExists
-      ? queryBuilder.onDuplicateKeyUpdate({
-          set: Object.fromEntries(
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Drizzle MySqlTable columns are exposed only via symbol-indexed internal types
-            Object.keys(preparedModels[0]).map((key) => [key, (schema as any)[key]]),
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Drizzle's onDuplicateKeyUpdate.set expects a typed assignment object that is not exported
-          ) as any,
-        })
-      : queryBuilder;
-
-    // Execute query
-    const result = await finalQuery;
+      // Add onDuplicateKeyUpdate if needed
+      return updateIfExists
+        ? await queryBuilder.onDuplicateKeyUpdate({
+            set: Object.fromEntries(
+              // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Drizzle MySqlTable columns are exposed only via symbol-indexed internal types
+              duplicateUpdateKeys.map((key) => [key, (schema as any)[key]]),
+              // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Drizzle's onDuplicateKeyUpdate.set expects a typed assignment object that is not exported
+            ) as any,
+          })
+        : await queryBuilder;
+    });
     await saveTableIfInsideCacheContext(schema);
     return result[0].insertId;
   }
@@ -124,12 +123,20 @@ export class ForgeSQLCrudOperations implements VerioningModificationForgeSQL {
       }
     }
 
-    // Execute delete query
-    const queryBuilder = this.forgeOperations.delete(schema).where(and(...conditions));
-
-    const result = await queryBuilder;
-    if (versionMetadata && result[0].affectedRows === 0) {
-      throw new Error(`Optimistic locking failed: record with primary key ${id} has been modified`);
+    // Execute delete query; the versioning context verifies the version condition and
+    // throws OptimisticLockingError when the record was modified
+    let result;
+    try {
+      result = await runInVersioningContext(
+        async () => await this.forgeOperations.delete(schema).where(and(...conditions)),
+      );
+    } catch (error) {
+      if (error instanceof OptimisticLockingError) {
+        throw new Error(
+          `Optimistic locking failed: record with primary key ${id} has been modified`,
+        );
+      }
+      throw error;
     }
     await saveTableIfInsideCacheContext(schema);
     return result[0].affectedRows;
@@ -198,20 +205,25 @@ export class ForgeSQLCrudOperations implements VerioningModificationForgeSQL {
       }
     }
 
-    // Execute update query
-    const queryBuilder = this.forgeOperations
-      .update(schema)
-
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Drizzle's .set() type is generic over the table's update model, which our Partial<InferInsertModel<T>> with optional version field doesn't satisfy precisely
-      .set(updateData as any)
-      .where(and(...conditions));
-
-    const result = await queryBuilder;
-    // Check optimistic locking
-    if (versionMetadata && result[0].affectedRows === 0) {
-      throw new Error(
-        `Optimistic locking failed: record with primary key ${entity[primaryKeyName as keyof typeof entity]} has been modified`,
+    // Execute update query; the versioning context verifies the id + version condition and
+    // throws OptimisticLockingError when the record was modified
+    let result;
+    try {
+      result = await runInVersioningContext(
+        async () =>
+          await this.forgeOperations
+            .update(schema)
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Drizzle's .set() type is generic over the table's update model, which our Partial<InferInsertModel<T>> with optional version field doesn't satisfy precisely
+            .set(updateData as any)
+            .where(and(...conditions)),
       );
+    } catch (error) {
+      if (error instanceof OptimisticLockingError) {
+        throw new Error(
+          `Optimistic locking failed: record with primary key ${entity[primaryKeyName as keyof typeof entity]} has been modified`,
+        );
+      }
+      throw error;
     }
     await saveTableIfInsideCacheContext(schema);
     return result[0].affectedRows;
@@ -402,42 +414,6 @@ export class ForgeSQLCrudOperations implements VerioningModificationForgeSQL {
     );
 
     return (oldModel as Record<string, unknown>)[versionMetadata.fieldName];
-  }
-
-  /**
-   * Prepares a model for insertion with version field.
-   * @template T - The type of the table schema
-   * @param {Partial<InferInsertModel<T>>} model - The model to prepare
-   * @param {Object | undefined} versionMetadata - Version field metadata
-   * @param {Record<string, AnyColumn>} columns - The table columns
-   * @returns {InferInsertModel<T>} The prepared model
-   */
-  private prepareModelWithVersion<T extends AnyMySqlTable>(
-    model: Partial<InferInsertModel<T>>,
-    versionMetadata: { fieldName: string; type: string } | undefined,
-    columns: Record<string, AnyColumn>,
-  ): InferInsertModel<T> {
-    if (!versionMetadata || !columns) return model as InferInsertModel<T>;
-    let fieldName = versionMetadata.fieldName;
-    let versionField = columns[versionMetadata.fieldName];
-    if (!versionField) {
-      const find = Object.entries(columns).find(([, c]) => c.name === versionMetadata.fieldName);
-      if (find) {
-        fieldName = find[0];
-        versionField = find[1];
-      }
-    }
-
-    if (!versionField) return model as InferInsertModel<T>;
-
-    const modelWithVersion = { ...model };
-    const fieldType = versionField.getSQLType();
-    const dateTimeTypes = ["datetime", "timestamp"];
-    const versionValue = dateTimeTypes.includes(fieldType) ? new Date() : 1;
-    modelWithVersion[fieldName as keyof typeof modelWithVersion] =
-      versionValue as (typeof modelWithVersion)[keyof typeof modelWithVersion];
-
-    return modelWithVersion as InferInsertModel<T>;
   }
 
   /**

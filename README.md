@@ -61,7 +61,7 @@ Start with **`forge-sql-orm`** for any Forge SQL app; add **forge-sql-orm-extra*
 - ✅ **Drop Migrations** Generate a migration to drop all tables and clear migrations history for subsequent schema recreation
 - ✅ **Schema Fetching** Development-only web trigger to retrieve current database schema and generate SQL statements for schema recreation
 - ✅ **Ready-to-use Migration Triggers** Built-in web triggers for applying migrations, dropping tables (development-only), and fetching schema (development-only) with proper error handling and security controls
-- ✅ **Optimistic Locking** Ensures data consistency by preventing conflicts when multiple users update the same record
+- ✅ **Optimistic Locking** Ensures data consistency by preventing conflicts when multiple users update the same record — via `modifyWithVersioning()` or in native Drizzle style (`executeWithVersioningContext`)
 - ✅ **Query Plan Analysis**: Detailed execution plan analysis and optimization insights
 - ✅ **Level 2 (global KVS) cache & Rovo** via [**forge-sql-orm-extra**](forge-sql-orm-extra/README.md); **Level 1 local cache** stays in core
 - ✅ **TiDB `VECTOR` type & vector SQL helpers** — Drizzle column type `vectorTiDBType` plus `vecCosineDistance`, `vecL2Distance`, `vecDims`, and related helpers for **SQL with AI** (embeddings storage and similarity search)
@@ -151,7 +151,7 @@ Start with **`forge-sql-orm`** for any Forge SQL app; add **forge-sql-orm-extra*
 
 - [Global cache & Rovo](forge-sql-orm-extra/README.md) — **forge-sql-orm-extra**
 - [Local Cache (Level 1)](#usage-approaches) - In-memory invocation caching (core)
-- [Optimistic Locking](#optimistic-locking) - Data consistency
+- [Optimistic Locking](#optimistic-locking) - Data consistency (by-id API and native Drizzle style)
 - [Rovo Integration](forge-sql-orm-extra/README.md#rovo-integration) - In **forge-sql-orm-extra**
 - [Migration Tools](#web-triggers-for-migrations) - Database migrations
 - [Query Analysis](#query-analysis-and-performance-optimization) - Performance optimization
@@ -176,7 +176,7 @@ import ForgeSQL from "forge-sql-orm";
 const forgeSQL = new ForgeSQL();
 ```
 
-Best for: Advanced features like optimistic locking, automatic versioning, and automatic field name collision prevention in complex queries.
+Best for: Advanced features like optimistic locking (`modifyWithVersioning()` or native Drizzle style inside `executeWithVersioningContext`), automatic versioning, and automatic field name collision prevention in complex queries.
 
 ### 2. Direct Drizzle Usage
 
@@ -186,7 +186,7 @@ import { forgeDriver } from "forge-sql-orm";
 const db = drizzle(forgeDriver);
 ```
 
-Best for: Simple Modify operations without optimistic locking. Note that you need to manually patch drizzle `patchDbWithSelectAliased` for select fields to prevent field name collisions in Atlassian Forge SQL.
+Best for: Simple Modify operations without optimistic locking. Note that you need to manually patch drizzle `patchDbWithSelectAliased` for select fields to prevent field name collisions in Atlassian Forge SQL. Optimistic locking in this mode is available through the patched `*WithCacheContext` builders inside `runInVersioningContext` (see [Direct Drizzle Usage](#direct-drizzle-usage-with-custom-driver)).
 
 ### 3. Local Cache Optimization
 
@@ -496,9 +496,17 @@ const forgeSQL = new ForgeSQL();
 await forgeSQL.modifyWithVersioning().insert(Users, [userData]);
 await forgeSQL.modifyWithVersioning().updateById(updateData, Users);
 
-// Basic Drizzle operations
+// Basic Drizzle operations (no versioning)
 await forgeSQL.insert(Users).values(userData);
 await forgeSQL.update(Users).set(updateData).where(eq(Users.id, 1));
+
+// Native Drizzle operations with optimistic locking
+await forgeSQL.executeWithVersioningContext(async () => {
+  await forgeSQL
+    .update(Users)
+    .set(updateData)
+    .where(and(eq(Users.id, 1), eq(Users.updatedAt, readVersion)));
+});
 
 // Direct Drizzle access
 const db = forgeSQL.getDrizzleQueryBuilder();
@@ -586,7 +594,7 @@ This approach gives you direct access to all Drizzle ORM features while still us
 
 ## Direct Drizzle Usage with Custom Driver
 
-If you prefer to use Drizzle ORM directly without the additional features of Forge-SQL-ORM (like optimistic locking), you can use the custom driver:
+If you prefer to use Drizzle ORM directly without most of the additional features of Forge-SQL-ORM, you can use the custom driver. Optimistic locking is opt-in here too: pass `additionalMetadata` to `patchDbWithSelectAliased` and run the patched `insertWithCacheContext` / `updateWithCacheContext` / `deleteWithCacheContext` builders inside `runInVersioningContext` (see [Optimistic Locking](#optimistic-locking)). The plain `db.insert/update/delete` are never versioned:
 
 ```typescript
 import { drizzle } from "drizzle-orm/mysql-proxy";
@@ -1218,6 +1226,8 @@ await forgeSQL.update(Users).set({ name: "Smith Updated" }).where(eq(Users.id, 1
 await forgeSQL.delete(Users).where(eq(Users.id, 1));
 ```
 
+> These builders do not use optimistic locking unless they run inside [`executeWithVersioningContext`](#versioning-context-drizzle-style).
+>
 > Cache-aware variants (`insertAndEvictCache`, `modifyWithVersioningAndEvictCache`, `executeWithCacheContext`, …) are in [**forge-sql-orm-extra**](forge-sql-orm-extra/README.md).
 
 ### 2. Versioned Operations (recommended)
@@ -1232,6 +1242,8 @@ await forgeSQL.modifyWithVersioning().updateById({ id: 1, name: "Smith Updated" 
 // Delete with versioning only
 await forgeSQL.modifyWithVersioning().deleteById(1, Users);
 ```
+
+Prefer native Drizzle builders with optimistic locking? Use [`executeWithVersioningContext`](#versioning-context-drizzle-style) — the same `insert()`, `update()` and `delete()` become version-aware inside it.
 
 ### 5. Legacy Modify Operations (Removed in 2.1.x)
 
@@ -1321,12 +1333,29 @@ const result = await forgeSQL
 
 Optimistic locking is a concurrency control mechanism that prevents data conflicts when multiple transactions attempt to update the same record concurrently. Instead of using locks, this technique relies on a version field in your entity models.
 
+Two ways to use it, both driven by the same `additionalMetadata` configuration and both honoring `disableOptimisticLocking`:
+
+| Approach             | API                                                                                     | Best for                                                                          |
+| -------------------- | --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| By-id API            | `forgeSQL.modifyWithVersioning().insert / updateById / deleteById`                      | Simple CRUD by primary key; the current version is read for you when not provided |
+| Native Drizzle style | `forgeSQL.executeWithVersioningContext(...)` + regular `insert() / update() / delete()` | Full Drizzle query builder, custom `set()` / `where()`, explicit version checks   |
+
+### How It Works
+
+1. **Read** the record and remember its version (the value of the version field).
+2. **Write** with a condition on that version: `UPDATE ... SET ..., version = <next> WHERE id = ? AND version = <read version>` (same for `DELETE`).
+3. **Check** the result: if no row was affected, somebody else changed (or deleted) the record in between, and the operation fails with `Optimistic locking failed` instead of silently overwriting their changes.
+
+On every successful write the version is moved forward: `datetime` / `timestamp` fields get the current date, numeric fields get `version + 1` (calculated atomically by the database). On `insert` the version is initialized (current date or `1`).
+
 ### Supported Version Field Types
 
 - `datetime` - Timestamp-based versioning
 - `timestamp` - Timestamp-based versioning
 - `integer` - Numeric version increment
 - `decimal` - Numeric version increment
+
+> The version column must be declared `NOT NULL` and must exist in the table. If the field is missing, nullable or of an unsupported type, versioning is **skipped** for that table (the by-id API logs a warning) — no error is thrown.
 
 ### Configuration
 
@@ -1348,28 +1377,108 @@ const forgeSQL = new ForgeSQL(options);
 ### Example Usage
 
 ```typescript
-// The version field will be automatically handled
-await forgeSQL.modifyWithVersioning().updateById(
-  {
-    id: 1,
-    name: "Updated Name",
-    updatedAt: new Date(), // Will be automatically set if not provided
-  },
-  Users,
-);
+// Version omitted: the current version is read from the database right before the update
+await forgeSQL.modifyWithVersioning().updateById({ id: 1, name: "Updated Name" }, Users);
+
+// Version provided: it is used as the expected version, so the update fails
+// if the record was changed after you read it (e.g. while a user was editing a form)
+await forgeSQL
+  .modifyWithVersioning()
+  .updateById({ id: 1, name: "Updated Name", updatedAt: user.updatedAt }, Users);
 ```
 
+In both cases the version field is advanced automatically after a successful update. Passing the version you originally read is what protects against lost updates across requests; omitting it only protects against changes made between the internal read and write.
+
 With global cache, use `modifyWithVersioningAndEvictCache()` from [**forge-sql-orm-extra**](forge-sql-orm-extra/README.md).
+
+### Versioning Context (Drizzle-style)
+
+Inside `executeWithVersioningContext`, the regular `insert()`, `update()` and `delete()` builders enforce optimistic locking for tables with a configured `versionField`. Outside of the context nothing changes.
+
+```typescript
+await forgeSQL.executeWithVersioningContext(async () => {
+  // version is incremented automatically (`version + 1` or the current date)
+  await forgeSQL
+    .update(users)
+    .set({ name: "New name" })
+    .where(and(eq(users.id, 1), eq(users.updatedAt, readVersion)));
+
+  await forgeSQL.delete(users).where(and(eq(users.id, 2), eq(users.updatedAt, readVersion2)));
+});
+```
+
+Rules inside the context (for tables with a version field):
+
+- `insert`: the version is initialized automatically (also bumped in `onDuplicateKeyUpdate`).
+- `update` / `delete`: `where()` is required and must consist only of `AND`-ed `eq()` conditions that include both the primary key and the version. Otherwise an error is thrown before the query is sent (`or()`, `inArray()`, raw `sql` are rejected).
+- `update` / `delete`: if no row was affected, an `OptimisticLockingError` (`Optimistic locking failed: record in table <name> has been modified`) is thrown. The by-id API throws a plain `Error` with the same `Optimistic locking failed: record with primary key <id> has been modified` prefix.
+- If `set()` does not contain the version field, it is bumped automatically; an explicitly passed version value is used as is.
+- Tables without a configured `versionField` (and everything when `disableOptimisticLocking` is `true`) are not affected.
+- `update` / `delete` require a table with exactly one primary key.
+
+Handling a conflict:
+
+```typescript
+import { OptimisticLockingError } from "forge-sql-orm";
+
+try {
+  await forgeSQL.executeWithVersioningContext(async () => {
+    await forgeSQL
+      .update(users)
+      .set({ name: "New name" })
+      .where(and(eq(users.id, 1), eq(users.updatedAt, readVersion)));
+  });
+} catch (error) {
+  if (error instanceof OptimisticLockingError) {
+    // reload the record and ask the user to retry / merge
+  } else {
+    throw error;
+  }
+}
+```
+
+Use `executeWithVersioningContextAndReturnValue` to return a value from the context:
+
+```typescript
+const updated = await forgeSQL.executeWithVersioningContextAndReturnValue(async () => {
+  const [user] = await forgeSQL.select().from(users).where(eq(users.id, 1));
+  await forgeSQL
+    .update(users)
+    .set({ name: "New name" })
+    .where(and(eq(users.id, user.id), eq(users.updatedAt, user.updatedAt)));
+  return user.id;
+});
+```
+
+When working with a patched Drizzle instance directly (without the `ForgeSQL` class), use `runInVersioningContext` with the `*WithCacheContext` builders:
+
+```typescript
+import { drizzle } from "drizzle-orm/mysql-proxy";
+import { forgeDriver, patchDbWithSelectAliased, runInVersioningContext } from "forge-sql-orm";
+
+const db = patchDbWithSelectAliased(drizzle(forgeDriver), {
+  additionalMetadata: { users: { tableName: "users", versionField: { fieldName: "updatedAt" } } },
+});
+
+await runInVersioningContext(async () => {
+  await db
+    .updateWithCacheContext(users)
+    .set({ name: "New name" })
+    .where(and(eq(users.id, 1), eq(users.updatedAt, readVersion)));
+});
+```
+
+> `modifyWithVersioning()` is implemented on top of the same mechanism, so both approaches behave consistently. Cache-aware versioning in **forge-sql-orm-extra** currently uses `modifyWithVersioningAndEvictCache()`.
 
 ## ForgeSqlOrmOptions
 
 The `ForgeSqlOrmOptions` object allows customization of ORM behavior (core). Global cache options (`cacheEntityName`, `cacheTTL`, …) are documented in [**forge-sql-orm-extra**](forge-sql-orm-extra/README.md#forgesqlormoptions-cache).
 
-| Option                     | Type      | Description                                                                                                                                                                                                                                                                    |
-| -------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `logRawSqlQuery`           | `boolean` | Enables logging of raw SQL queries in the Atlassian Forge Developer Console. Useful for debugging and monitoring. Defaults to `false`.                                                                                                                                         |
-| `disableOptimisticLocking` | `boolean` | Disables optimistic locking. When set to `true`, no additional condition (e.g., a version check) is added during record updates, which can improve performance. However, this may lead to conflicts when multiple transactions attempt to update the same record concurrently. |
-| `additionalMetadata`       | `object`  | Allows adding custom metadata to all entities. This is useful for tracking common fields across all tables (e.g., `createdAt`, `updatedAt`, `createdBy`, etc.). The metadata will be automatically added to all generated entities.                                            |
+| Option                     | Type      | Description                                                                                                                                                                                                                                                                                                                                           |
+| -------------------------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `logRawSqlQuery`           | `boolean` | Enables logging of raw SQL queries in the Atlassian Forge Developer Console. Useful for debugging and monitoring. Defaults to `false`.                                                                                                                                                                                                                |
+| `disableOptimisticLocking` | `boolean` | Disables optimistic locking for both `modifyWithVersioning()` and `executeWithVersioningContext()`. When set to `true`, no additional condition (e.g., a version check) is added during record updates, which can improve performance. However, this may lead to conflicts when multiple transactions attempt to update the same record concurrently. |
+| `additionalMetadata`       | `object`  | Allows adding custom metadata to all entities. This is useful for tracking common fields across all tables (e.g., `createdAt`, `updatedAt`, `createdBy`, etc.). The metadata will be automatically added to all generated entities.                                                                                                                   |
 
 ## CLI Commands
 

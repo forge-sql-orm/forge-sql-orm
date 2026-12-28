@@ -33,12 +33,21 @@ import {
 } from "drizzle-orm/mysql-core/query-builders";
 import { clearCache, getFromCache, setCacheResult } from "../../../utils/cacheUtils";
 import {
+  assertVersionedWhere,
+  initialVersionValue,
+  nextVersionValue,
+  OptimisticLockingError,
+  resolveTableVersionInfo,
+  TableVersionInfo,
+  versioningApplicationContext,
+} from "../../../utils";
+import {
   cacheApplicationContext,
   evictLocalCacheQuery,
   getQueryLocalCacheQuery,
   saveQueryLocalCacheQuery,
   saveTableIfInsideCacheContext,
-} from "../../../utils/cacheContextUtils";
+} from "../../../utils";
 import { isSQLWrapper, SQLWrapper } from "drizzle-orm/sql/sql";
 import type { MySqlQueryResultKind } from "drizzle-orm/mysql-core/session";
 import { getTableColumns, Query, SQL } from "drizzle-orm";
@@ -430,6 +439,98 @@ function createCacheEvictBuilder<TTable extends MySqlTable, TBuilder>(
 }
 
 /**
+ * Wraps a modify builder (insert/update/delete) with optimistic locking.
+ * Used only inside a versioning context for tables that have a version field configured:
+ * - insert: sets the initial version (and bumps it in onDuplicateKeyUpdate)
+ * - update: bumps the version in set() unless it is given explicitly; where() must contain eq(primaryKey) and eq(version)
+ * - delete: where() must contain eq(primaryKey) and eq(version)
+ * - update/delete: throws if no row was affected (the record was modified concurrently)
+ */
+function wrapVersioningBuilder(
+  rawBuilder: any,
+  info: TableVersionInfo,
+  kind: "insert" | "update" | "delete",
+  validated: boolean = false,
+): any {
+  const withInitialVersion = (value: any) => ({
+    ...value,
+    [info.versionKey]: initialVersionValue(info),
+  });
+  const transformArgs = (prop: string | symbol, args: any[]): any[] => {
+    if (kind === "update" && prop === "set") {
+      // an explicitly provided version is kept as is (e.g. computed by updateById)
+      return args[0]?.[info.versionKey] === undefined
+        ? [{ ...args[0], [info.versionKey]: nextVersionValue(info) }]
+        : args;
+    }
+    if (kind === "insert" && prop === "values") {
+      const values = args[0];
+      return [Array.isArray(values) ? values.map(withInitialVersion) : withInitialVersion(values)];
+    }
+    if (kind === "insert" && prop === "onDuplicateKeyUpdate") {
+      const set = args[0]?.set ?? {};
+      // an explicitly provided version in the duplicate-update set is kept as is
+      return [
+        info.versionKey in set
+          ? args[0]
+          : { ...args[0], set: { ...set, [info.versionKey]: nextVersionValue(info) } },
+      ];
+    }
+    return args;
+  };
+
+  return new Proxy(rawBuilder, {
+    get(target, prop, receiver) {
+      if (prop === "execute") {
+        return async (...args: any[]) => {
+          if (kind !== "insert" && !validated) {
+            assertVersionedWhere(undefined, info);
+          }
+          const result = await target.execute(...args);
+          if (kind !== "insert" && result?.[0]?.affectedRows === 0) {
+            throw new OptimisticLockingError(info.tableName);
+          }
+          return result;
+        };
+      }
+      const value = Reflect.get(target, prop, receiver);
+      if (typeof value !== "function") {
+        return value;
+      }
+      return (...args: any[]) => {
+        let nowValidated = validated;
+        if (prop === "where" && kind !== "insert") {
+          assertVersionedWhere(args[0], info);
+          nowValidated = true;
+        }
+        const result = value.apply(target, transformArgs(prop, args));
+        if (typeof result === "object" && result !== null && "execute" in result) {
+          return wrapVersioningBuilder(result, info, kind, nowValidated);
+        }
+        return result;
+      };
+    },
+  });
+}
+
+/**
+ * Applies versioning to the builder only inside a versioning context and only for tables
+ * with a configured version field. Otherwise returns the builder untouched.
+ */
+function applyVersioningIfNeeded<TTable extends MySqlTable>(
+  builder: any,
+  table: TTable,
+  options: ForgeSqlOrmOptions,
+  kind: "insert" | "update" | "delete",
+): any {
+  if (!versioningApplicationContext.getStore()) {
+    return builder;
+  }
+  const info = resolveTableVersionInfo(table, options);
+  return info ? wrapVersioningBuilder(builder, info, kind) : builder;
+}
+
+/**
  * Creates an insert query builder that automatically evicts cache after execution.
  *
  * @param db - The database instance
@@ -443,7 +544,7 @@ function insertAndEvictCacheBuilder<TTable extends MySqlTable>(
   options: ForgeSqlOrmOptions,
   isCached: boolean,
 ): MySqlInsertBuilder<TTable, MySqlRemoteQueryResultHKT, MySqlRemotePreparedQueryHKT> {
-  const builder = db.insert(table);
+  const builder = applyVersioningIfNeeded(db.insert(table), table, options, "insert");
   return createCacheEvictBuilder<
     TTable,
     MySqlInsertBuilder<TTable, MySqlRemoteQueryResultHKT, MySqlRemotePreparedQueryHKT>
@@ -464,7 +565,7 @@ function updateAndEvictCacheBuilder<TTable extends MySqlTable>(
   options: ForgeSqlOrmOptions,
   isCached: boolean,
 ): MySqlUpdateBuilder<TTable, MySqlRemoteQueryResultHKT, MySqlRemotePreparedQueryHKT> {
-  const builder = db.update(table);
+  const builder = applyVersioningIfNeeded(db.update(table), table, options, "update");
   return createCacheEvictBuilder<
     TTable,
     MySqlUpdateBuilder<TTable, MySqlRemoteQueryResultHKT, MySqlRemotePreparedQueryHKT>
@@ -485,7 +586,7 @@ function deleteAndEvictCacheBuilder<TTable extends MySqlTable>(
   options: ForgeSqlOrmOptions,
   isCached: boolean,
 ): MySqlDeleteBase<TTable, MySqlRemoteQueryResultHKT, MySqlRemotePreparedQueryHKT> {
-  const builder = db.delete(table);
+  const builder = applyVersioningIfNeeded(db.delete(table), table, options, "delete");
   return createCacheEvictBuilder<
     TTable,
     MySqlDeleteBase<TTable, MySqlRemoteQueryResultHKT, MySqlRemotePreparedQueryHKT>

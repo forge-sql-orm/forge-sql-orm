@@ -302,6 +302,43 @@ export interface QueryBuilderForgeSql {
   executeWithLocalCacheContextAndReturnValue<T>(cacheContext: () => Promise<T>): Promise<T>;
 
   /**
+   * Executes operations within a versioning (optimistic locking) context.
+   *
+   * Inside the context, `insert()`, `update()` and `delete()` (and their cache-aware variants)
+   * enforce optimistic locking for tables that have `versionField` configured in `additionalMetadata`:
+   * - `insert`: the version field is initialized automatically
+   * - `update`: the version field is incremented automatically; `where()` is required and must be built
+   *   only from AND-ed `eq()` conditions containing both the primary key and the version read earlier
+   * - `delete`: same `where()` requirement
+   * - `update`/`delete` throw `Optimistic locking failed` if no row matched (record was modified)
+   *
+   * Outside of this context the builders behave as before (no versioning).
+   *
+   * @param versioningContext - Function containing operations that must use optimistic locking
+   * @returns Promise that resolves when all operations are complete
+   *
+   * @example
+   * ```typescript
+   * await forgeSQL.executeWithVersioningContext(async () => {
+   *   await forgeSQL
+   *     .update(users)
+   *     .set({ name: "New name" })
+   *     .where(and(eq(users.id, 1), eq(users.updatedAt, readVersion)));
+   * });
+   * ```
+   */
+  executeWithVersioningContext(versioningContext: () => Promise<void>): Promise<void>;
+
+  /**
+   * Executes operations within a versioning (optimistic locking) context and returns a value.
+   * See {@link executeWithVersioningContext} for the rules applied inside the context.
+   *
+   * @param versioningContext - Function containing operations that must use optimistic locking
+   * @returns Promise that resolves to the return value of the versioningContext function
+   */
+  executeWithVersioningContextAndReturnValue<T>(versioningContext: () => Promise<T>): Promise<T>;
+
+  /**
    * Executes a query and provides access to execution metadata with performance monitoring.
    * This method allows you to capture detailed information about query execution
    * including database execution time, response size, and query analysis capabilities.
