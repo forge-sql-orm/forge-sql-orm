@@ -4,6 +4,7 @@
 import { ForgeSqlOrmOptions } from "..";
 import { VerioningModificationForgeSQL, ForgeSqlOperation } from "./ForgeSQLQueryBuilder";
 import { AnyMySqlTable } from "drizzle-orm/mysql-core";
+import type { MySqlUpdateSetSource } from "drizzle-orm/mysql-core/query-builders/update";
 import { and, AnyColumn, eq, InferInsertModel, SQL } from "drizzle-orm";
 import { getPrimaryKeys, getTableMetadata } from "../utils";
 import { OptimisticLockingError, runInVersioningContext } from "../utils/versioningContextUtils";
@@ -60,17 +61,16 @@ export class ForgeSQLCrudOperations implements VerioningModificationForgeSQL {
     }
 
     const result = await runInVersioningContext(async () => {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Drizzle's .values() expects InferInsertModel<T>[] but models are passed through unchanged for batch insert
-      const queryBuilder = this.forgeOperations.insert(schema).values(models as any);
+      const queryBuilder = this.forgeOperations
+        .insert(schema)
+        .values(models as T["$inferInsert"][]);
 
       // Add onDuplicateKeyUpdate if needed
       return updateIfExists
         ? await queryBuilder.onDuplicateKeyUpdate({
             set: Object.fromEntries(
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Drizzle MySqlTable columns are exposed only via symbol-indexed internal types
-              duplicateUpdateKeys.map((key) => [key, (schema as any)[key]]),
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Drizzle's onDuplicateKeyUpdate.set expects a typed assignment object that is not exported
-            ) as any,
+              duplicateUpdateKeys.map((key) => [key, columns[key]]),
+            ) as MySqlUpdateSetSource<T>,
           })
         : await queryBuilder;
     });

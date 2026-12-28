@@ -308,7 +308,7 @@ export interface QueryBuilderForgeSql {
    * enforce optimistic locking for tables that have `versionField` configured in `additionalMetadata`:
    * - `insert`: the version field is initialized automatically
    * - `update`: the version field is incremented automatically; `where()` is required and must be built
-   *   only from AND-ed `eq()` conditions containing both the primary key and the version read earlier
+   *   only from AND-ed `eq()` conditions containing the primary key (all columns of a composite key) and the version read earlier
    * - `delete`: same `where()` requirement
    * - `update`/`delete` throw `Optimistic locking failed` if no row matched (record was modified)
    *

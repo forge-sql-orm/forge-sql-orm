@@ -15,6 +15,7 @@ import {
 } from "drizzle-orm";
 import { MySqlTable } from "drizzle-orm/mysql-core";
 import type { ForgeSqlOrmOptions } from "../core/ForgeSQLQueryBuilder";
+import { getPrimaryKeys } from "./sqlUtils";
 
 /**
  * Context stored while operations run inside a versioning (optimistic locking) context.
@@ -60,9 +61,7 @@ export interface TableVersionInfo {
   versionColumn: AnyColumn;
   /** true for datetime/timestamp columns, false for numeric columns */
   isDateVersion: boolean;
-  /** Single primary key (undefined for tables with a composite or missing primary key) */
-  primaryKeyName?: string;
-  primaryKeyColumn?: AnyColumn;
+  primaryKeys: [string, AnyColumn][];
 }
 
 const SUPPORTED_VERSION_TYPES = new Set(["datetime", "timestamp", "int", "number", "decimal"]);
@@ -96,16 +95,15 @@ export function resolveTableVersionInfo(
     return undefined;
   }
 
-  const primaryKeys = Object.entries(columns).filter(([, c]) => c.primary);
-  const [primaryKeyName, primaryKeyColumn] = primaryKeys.length === 1 ? primaryKeys[0] : [];
+  // handles both column-level `.primaryKey()` and table-level `primaryKey({ columns: [...] })`
+  const primaryKeys = getPrimaryKeys(table);
 
   return {
     tableName,
     versionKey: found.key,
     versionColumn: found.column,
     isDateVersion: DATE_VERSION_TYPES.has(sqlType),
-    primaryKeyName,
-    primaryKeyColumn,
+    primaryKeys,
   };
 }
 
@@ -154,31 +152,39 @@ function stringChunkText(chunk: unknown): string | undefined {
   return is(chunk, StringChunk) ? chunk.value.join("") : undefined;
 }
 
-function collectFromSql(node: SQL, columns: AnyColumn[]): boolean {
-  // empty string chunks are only template padding
-  const chunks = node.queryChunks.filter((c) => stringChunkText(c) !== "");
+type SqlChunks = SQL["queryChunks"];
 
-  // eq(column, value)
-  if (
+/** `eq(column, value)` is `[column, " = ", param]` */
+function isEqualityChunks(chunks: SqlChunks): boolean {
+  return (
     chunks.length === 3 &&
     is(chunks[0], Column) &&
     stringChunkText(chunks[1]) === " = " &&
     is(chunks[2], Param)
-  ) {
-    columns.push(chunks[0] as AnyColumn);
-    return true;
-  }
+  );
+}
 
-  // and(...) wraps the joined conditions in parentheses
-  if (
+/** `and(...)` wraps the joined conditions in parentheses: `["(", SQL, ")"]` */
+function isParenthesizedChunks(chunks: SqlChunks): boolean {
+  return (
     chunks.length === 3 &&
     stringChunkText(chunks[0]) === "(" &&
     is(chunks[1], SQL) &&
     stringChunkText(chunks[2]) === ")"
-  ) {
-    return collectFromSql(chunks[1], columns);
-  }
+  );
+}
 
+function collectFromSql(node: SQL, columns: AnyColumn[]): boolean {
+  // empty string chunks are only template padding
+  const chunks = node.queryChunks.filter((c) => stringChunkText(c) !== "");
+
+  if (isEqualityChunks(chunks)) {
+    columns.push(chunks[0] as AnyColumn);
+    return true;
+  }
+  if (isParenthesizedChunks(chunks)) {
+    return collectFromSql(chunks[1] as SQL, columns);
+  }
   // a single nested condition, or conditions separated by " and "
   return chunks.every(
     (c) => stringChunkText(c) === " and " || (is(c, SQL) && collectFromSql(c, columns)),
@@ -186,24 +192,24 @@ function collectFromSql(node: SQL, columns: AnyColumn[]): boolean {
 }
 
 /**
- * Validates that the WHERE condition has equality checks for both the primary key
- * and the version column of the table.
+ * Validates that the WHERE condition has equality checks for every primary key column
+ * (one or several for a composite key) and for the version column of the table.
  *
  * @throws Error if the condition is missing or does not contain both checks
  */
 export function assertVersionedWhere(where: unknown, info: TableVersionInfo): void {
-  if (!info.primaryKeyColumn) {
+  if (info.primaryKeys.length === 0) {
     throw new Error(
-      `Versioning context: table ${info.tableName} must have exactly one primary key for update/delete`,
+      `Versioning context: table ${info.tableName} must have a primary key for update/delete`,
     );
   }
   const used = where && typeof where === "object" ? collectAndEqualityColumns(where as SQL) : [];
-  const hasPk = used?.includes(info.primaryKeyColumn);
-  const hasVersion = used?.includes(info.versionColumn);
-  if (!used || !hasPk || !hasVersion) {
+  const hasAllKeys = info.primaryKeys.every(([, column]) => used?.includes(column));
+  if (!used || !hasAllKeys || !used.includes(info.versionColumn)) {
+    const keys = info.primaryKeys.map(([name]) => `eq(<${name}>, value)`).join(", ");
     throw new Error(
       `Versioning context: where() for table ${info.tableName} must be built only from AND-ed ` +
-        `eq() conditions and contain both eq(<${info.primaryKeyName}>, id) and eq(<${info.versionKey}>, version)`,
+        `eq() conditions and contain ${keys} and eq(<${info.versionKey}>, version)`,
     );
   }
 }

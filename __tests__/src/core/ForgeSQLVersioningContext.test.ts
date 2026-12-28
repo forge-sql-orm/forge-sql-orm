@@ -38,9 +38,12 @@ import { testEntityVersion } from "../../entities/TestEntityVersion";
 import { testEntityDateVersion } from "../../entities/TestEntityDateVersion";
 import { TestEntityVersionDifferentField as testEntityVersionDifferentField } from "../../entities/TestEntityVersionDifferentField";
 import {
+  assertVersionedWhere,
   collectAndEqualityColumns,
+  resolveTableVersionInfo,
   versioningApplicationContext,
 } from "../../../src/utils/versioningContextUtils";
+import { int, mysqlTable, primaryKey, varchar } from "drizzle-orm/mysql-core";
 
 const additionalMetadata = {
   test_entity_version: {
@@ -305,7 +308,7 @@ describe("Versioning context (Drizzle-style optimistic locking)", () => {
     it("throws when primary key is missing in where", async () => {
       await expect(
         run(() => forgeSQL.delete(testEntityVersion).where(eq(testEntityVersion.version, 5))),
-      ).rejects.toThrow("eq(<id>, id)");
+      ).rejects.toThrow("eq(<id>, value)");
     });
 
     it("throws when conditions are combined with OR", async () => {
@@ -468,6 +471,58 @@ describe("Versioning context (Drizzle-style optimistic locking)", () => {
         collectAndEqualityColumns(or(eq(testEntityVersion.id, 1), eq(testEntityVersion.id, 2))!),
       ).toBeUndefined();
       expect(collectAndEqualityColumns(inArray(testEntityVersion.id, [1, 2]))).toBeUndefined();
+    });
+  });
+
+  describe("primary key detection", () => {
+    const options = {
+      additionalMetadata: {
+        table_level_pk: { tableName: "table_level_pk", versionField: { fieldName: "version" } },
+      },
+    };
+
+    it("supports table-level primaryKey() (drizzle-kit / CLI generated schemas)", () => {
+      const tableLevelPk = mysqlTable(
+        "table_level_pk",
+        {
+          id: int().autoincrement().notNull(),
+          name: varchar({ length: 50 }),
+          version: int().notNull(),
+        },
+        (table) => [primaryKey({ columns: [table.id], name: "table_level_pk_id" })],
+      );
+      const info = resolveTableVersionInfo(tableLevelPk, options);
+      expect(info?.primaryKeys).toEqual([["id", tableLevelPk.id]]);
+    });
+
+    it("collects all columns of a composite primary key", () => {
+      const composite = mysqlTable(
+        "table_level_pk",
+        { a: int().notNull(), b: int().notNull(), version: int().notNull() },
+        (table) => [primaryKey({ columns: [table.a, table.b] })],
+      );
+      const info = resolveTableVersionInfo(composite, options)!;
+      expect(info.primaryKeys.map(([name]) => name)).toEqual(["a", "b"]);
+
+      const version = eq(composite.version, 1);
+      expect(() =>
+        assertVersionedWhere(and(eq(composite.a, 1), eq(composite.b, 2), version), info),
+      ).not.toThrow();
+      // every key column must be present
+      expect(() => assertVersionedWhere(and(eq(composite.a, 1), version), info)).toThrow(
+        /eq\(<a>, value\), eq\(<b>, value\)/,
+      );
+      expect(() => assertVersionedWhere(and(eq(composite.a, 1), eq(composite.b, 2)), info)).toThrow(
+        /version/,
+      );
+    });
+
+    it("rejects update/delete for a table without a primary key", () => {
+      const noPk = mysqlTable("table_level_pk", { a: int().notNull(), version: int().notNull() });
+      const info = resolveTableVersionInfo(noPk, options)!;
+      expect(() => assertVersionedWhere(eq(noPk.version, 1), info)).toThrow(
+        /must have a primary key/,
+      );
     });
   });
 });

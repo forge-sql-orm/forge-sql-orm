@@ -1410,11 +1410,11 @@ await forgeSQL.executeWithVersioningContext(async () => {
 Rules inside the context (for tables with a version field):
 
 - `insert`: the version is initialized automatically (also bumped in `onDuplicateKeyUpdate`).
-- `update` / `delete`: `where()` is required and must consist only of `AND`-ed `eq()` conditions that include both the primary key and the version. Otherwise an error is thrown before the query is sent (`or()`, `inArray()`, raw `sql` are rejected).
+- `update` / `delete`: `where()` is required and must consist only of `AND`-ed `eq()` conditions that include the primary key (all columns of a composite key) and the version. Otherwise an error is thrown before the query is sent (`or()`, `inArray()`, raw `sql` are rejected).
 - `update` / `delete`: if no row was affected, an `OptimisticLockingError` (`Optimistic locking failed: record in table <name> has been modified`) is thrown. The by-id API throws a plain `Error` with the same `Optimistic locking failed: record with primary key <id> has been modified` prefix.
 - If `set()` does not contain the version field, it is bumped automatically; an explicitly passed version value is used as is.
 - Tables without a configured `versionField` (and everything when `disableOptimisticLocking` is `true`) are not affected.
-- `update` / `delete` require a table with exactly one primary key.
+- `update` / `delete` require a primary key. For a composite primary key, `where()` must contain `eq()` for **every** key column plus the version. (The by-id API, `updateById` / `deleteById`, supports single-column keys only.)
 
 Handling a conflict:
 
