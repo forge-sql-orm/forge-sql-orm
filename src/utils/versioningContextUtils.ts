@@ -64,6 +64,14 @@ export interface TableVersionInfo {
   primaryKeys: [string, AnyColumn][];
 }
 
+/**
+ * Strips modifiers from a SQL type: `decimal(20,0)` -> `decimal`, `datetime(3)` -> `datetime`,
+ * `int unsigned` -> `int`.
+ */
+export function baseSqlType(sqlType: string): string {
+  return sqlType.split("(")[0].trim().split(" ")[0];
+}
+
 const SUPPORTED_VERSION_TYPES = new Set(["datetime", "timestamp", "int", "number", "decimal"]);
 const DATE_VERSION_TYPES = new Set(["datetime", "timestamp"]);
 
@@ -90,7 +98,7 @@ export function resolveTableVersionInfo(
   if (!found?.column.notNull) {
     return undefined;
   }
-  const sqlType = found.column.getSQLType();
+  const sqlType = baseSqlType(found.column.getSQLType());
   if (!SUPPORTED_VERSION_TYPES.has(sqlType)) {
     return undefined;
   }

@@ -43,7 +43,7 @@ import {
   resolveTableVersionInfo,
   versioningApplicationContext,
 } from "../../../src/utils/versioningContextUtils";
-import { int, mysqlTable, primaryKey, varchar } from "drizzle-orm/mysql-core";
+import { datetime, decimal, int, mysqlTable, primaryKey, varchar } from "drizzle-orm/mysql-core";
 
 const additionalMetadata = {
   test_entity_version: {
@@ -432,15 +432,24 @@ describe("Versioning context (Drizzle-style optimistic locking)", () => {
       ).rejects.toThrow("Optimistic locking failed: record with primary key 1 has been modified");
     });
 
-    it("insert with updateIfExists keeps the explicit version in the duplicate update", async () => {
+    it("insert with updateIfExists takes the incoming values and advances the version", async () => {
       await forgeSQL
         .modifyWithVersioning()
         .insert(testEntityVersion, [{ id: 1, name: "Test" }], true);
       const { query, params } = lastQuery();
       expect(query).toBe(
-        "insert into `test_entity_version` (`id`, `name`, `version`) values (?, ?, ?) on duplicate key update `id` = `test_entity_version`.`id`, `name` = `test_entity_version`.`name`, `version` = `test_entity_version`.`version`",
+        "insert into `test_entity_version` (`id`, `name`, `version`) values (?, ?, ?) on duplicate key update `id` = values(`id`), `name` = values(`name`), `version` = `test_entity_version`.`version` + 1",
       );
       expect(params).toEqual([1, "Test", 1]);
+    });
+
+    it("insert with updateIfExists collects the columns of all models in the batch", async () => {
+      await forgeSQL
+        .modifyWithVersioning()
+        .insert(testEntityVersion, [{ id: 1 }, { id: 2, name: "Second" }] as any, true);
+      expect(lastQuery().query).toContain(
+        "on duplicate key update `id` = values(`id`), `name` = values(`name`), `version` =",
+      );
     });
 
     it("the versioning context does not leak after modifyWithVersioning() calls", async () => {
@@ -523,6 +532,114 @@ describe("Versioning context (Drizzle-style optimistic locking)", () => {
       expect(() => assertVersionedWhere(eq(noPk.version, 1), info)).toThrow(
         /must have a primary key/,
       );
+    });
+  });
+
+  describe("execution paths and builder validation", () => {
+    const noRowsAffected = () =>
+      vi.mocked(sql.prepare).mockImplementationOnce(
+        () =>
+          ({
+            query: "MOCK_QUERY",
+            params: [],
+            bindParams: vi.fn().mockReturnThis(),
+            execute: vi.fn().mockResolvedValue({ rows: { affectedRows: 0, insertId: 0 } }),
+          }) as any,
+      );
+    const versionedUpdate = () =>
+      forgeSQL
+        .update(testEntityVersion)
+        .set({ name: "x" })
+        .where(and(eq(testEntityVersion.id, 1), eq(testEntityVersion.version, 1)));
+
+    it("catch() does not swallow an optimistic locking conflict", async () => {
+      noRowsAffected();
+      await forgeSQL.executeWithVersioningContext(async () => {
+        const error = await versionedUpdate().catch((e: unknown) => e);
+        expect((error as Error).name).toBe("OptimisticLockingError");
+      });
+    });
+
+    it("finally() runs the checked execution", async () => {
+      noRowsAffected();
+      const onFinally = vi.fn();
+      await expect(
+        forgeSQL.executeWithVersioningContext(async () => {
+          await versionedUpdate().finally(onFinally);
+        }),
+      ).rejects.toThrow("Optimistic locking failed");
+      expect(onFinally).toHaveBeenCalled();
+    });
+
+    it("validates the where() currently set on a shared builder", async () => {
+      await forgeSQL.executeWithVersioningContext(async () => {
+        const builder = forgeSQL.update(testEntityVersion).set({ name: "x" });
+        builder.where(and(eq(testEntityVersion.id, 1), eq(testEntityVersion.version, 1)));
+        await builder; // where() was set on the shared builder, not on the chained result
+      });
+      expect(lastQuery().query).toContain("`version` = ?");
+    });
+
+    it("evicts the table cache when a conflict is detected", async () => {
+      const clearTablesCache = vi.fn().mockResolvedValue(undefined);
+      const patched = patchDbWithSelectAliased(drizzle(forgeDriver), {
+        additionalMetadata,
+        cacheImplementation: {
+          getQueryResultsFromCache: vi.fn().mockResolvedValue(undefined),
+          setQueryResult: vi.fn().mockResolvedValue(undefined),
+          clearTablesCache,
+          clearExpiredCache: vi.fn().mockResolvedValue(undefined),
+        },
+      }) as any;
+      noRowsAffected();
+      await expect(
+        versioningApplicationContext.run({ enabled: true }, async () => {
+          await patched
+            .updateAndEvictCache(testEntityVersion)
+            .set({ name: "x" })
+            .where(and(eq(testEntityVersion.id, 1), eq(testEntityVersion.version, 1)));
+        }),
+      ).rejects.toThrow("Optimistic locking failed");
+      expect(clearTablesCache).toHaveBeenCalled();
+    });
+
+    it("rejects insert().select() for versioned tables", async () => {
+      await expect(
+        forgeSQL.executeWithVersioningContext(async () => {
+          forgeSQL.insert(testEntityVersion).select({} as any);
+        }),
+      ).rejects.toThrow("insert().select() is not supported");
+    });
+
+    it("rejects a subquery instead of the version value", () => {
+      const info = resolveTableVersionInfo(testEntityVersion, { additionalMetadata })!;
+      const subquery = forgeSQL
+        .getDrizzleQueryBuilder()
+        .select({ v: testEntityVersion.version })
+        .from(testEntityVersion);
+      expect(() =>
+        assertVersionedWhere(
+          and(eq(testEntityVersion.id, 1), eq(testEntityVersion.version, subquery as any)),
+          info,
+        ),
+      ).toThrow(/must be built only from AND-ed/);
+    });
+
+    it("supports version types with modifiers (decimal(20,0), datetime(3), int unsigned)", () => {
+      const metadata = {
+        t: { tableName: "t", versionField: { fieldName: "version" } },
+      };
+      const tables = [
+        mysqlTable("t", {
+          id: int().primaryKey(),
+          version: decimal({ precision: 20, scale: 0 }).notNull(),
+        }),
+        mysqlTable("t", { id: int().primaryKey(), version: datetime({ fsp: 3 }).notNull() }),
+        mysqlTable("t", { id: int().primaryKey(), version: int({ unsigned: true }).notNull() }),
+      ];
+      const infos = tables.map((t) => resolveTableVersionInfo(t, { additionalMetadata: metadata }));
+      expect(infos.every(Boolean)).toBe(true);
+      expect(infos.map((i) => i!.isDateVersion)).toEqual([false, true, false]);
     });
   });
 });

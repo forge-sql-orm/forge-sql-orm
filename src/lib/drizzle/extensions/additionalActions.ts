@@ -349,6 +349,34 @@ async function handleSuccessfulExecution(
 }
 
 /**
+ * Handles a failed execution. After an optimistic locking conflict the record was changed by someone
+ * else, so cached reads of the table are stale: evict them before the caller reloads the record.
+ */
+async function handleFailedExecution(
+  error: unknown,
+  onrejected: any,
+  table: MySqlTable,
+  options: ForgeSqlOrmOptions,
+  isCached: boolean,
+): Promise<any> {
+  if (error instanceof OptimisticLockingError) {
+    await evictLocalCacheQuery(table, options);
+    if (isCached) {
+      await clearCache(table, options).catch((e) => {
+        // eslint-disable-next-line no-console
+        console.warn("Ignore cache clear errors", e);
+      });
+    } else {
+      await saveTableIfInsideCacheContext(table);
+    }
+  }
+  if (onrejected) {
+    return onrejected(error);
+  }
+  throw error;
+}
+
+/**
  * Configuration for function call handling.
  */
 interface FunctionCallConfig {
@@ -395,13 +423,11 @@ const wrapCacheEvictBuilder = <TTable extends MySqlTable>(
     get(target, prop, receiver) {
       if (prop === "then") {
         return (onfulfilled?: any, onrejected?: any) =>
-          target
-            .execute()
-            .then(
-              (rows: unknown[]) =>
-                handleSuccessfulExecution(rows, onfulfilled, table, options, isCached),
-              onrejected,
-            );
+          target.execute().then(
+            (rows: unknown[]) =>
+              handleSuccessfulExecution(rows, onfulfilled, table, options, isCached),
+            (error: unknown) => handleFailedExecution(error, onrejected, table, options, isCached),
+          );
       }
 
       const value = Reflect.get(target, prop, receiver);
@@ -474,7 +500,16 @@ const transformInsertDuplicate: ArgsTransformer = (info, args) => {
   ];
 };
 
+/** insert().select(): the version column cannot be initialized for INSERT ... SELECT */
+const rejectInsertSelect: ArgsTransformer = (info) => {
+  throw new Error(
+    `Versioning context: insert().select() is not supported for table ${info.tableName} because ` +
+      `its version cannot be initialized; use insert().values(...) instead`,
+  );
+};
+
 const ARGS_TRANSFORMERS: Record<string, ArgsTransformer> = {
+  "insert.select": rejectInsertSelect,
   "update.set": transformUpdateSet,
   "insert.values": transformInsertValues,
   "insert.onDuplicateKeyUpdate": transformInsertDuplicate,
@@ -490,22 +525,22 @@ function transformVersioningArgs(
   return transformer ? transformer(info, args) : args;
 }
 
-/** What a wrapped builder needs to know: the table, the kind of statement and whether where() was validated */
+/** What a wrapped builder needs to know: the table and the kind of statement */
 interface VersioningBuilderState {
   info: TableVersionInfo;
   kind: VersioningKind;
-  validated: boolean;
 }
 
-/** execute(): validates the where() (update/delete) and fails when no row was affected */
-function createVersionedExecute(target: any, { info, kind, validated }: VersioningBuilderState) {
+/**
+ * execute(): for update/delete validates the where() that is set on the builder at execution time
+ * and fails when no row was affected.
+ */
+function createVersionedExecute(target: any, { info, kind }: VersioningBuilderState) {
   return async (...args: any[]) => {
     if (kind === "insert") {
       return target.execute(...args);
     }
-    if (!validated) {
-      assertVersionedWhere(undefined, info);
-    }
+    assertVersionedWhere(target.config?.where, info);
     const result = await target.execute(...args);
     if (result?.[0]?.affectedRows === 0) {
       throw new OptimisticLockingError(info.tableName);
@@ -513,6 +548,8 @@ function createVersionedExecute(target: any, { info, kind, validated }: Versioni
     return result;
   };
 }
+
+const PROMISE_METHODS = new Set<string | symbol>(["then", "catch", "finally"]);
 
 function isBuilder(value: any): boolean {
   return typeof value === "object" && value !== null && "execute" in value;
@@ -532,9 +569,7 @@ function createVersionedMethod(
       assertVersionedWhere(args[0], info);
     }
     const result = method.apply(target, transformVersioningArgs(info, kind, prop, args));
-    return isBuilder(result)
-      ? wrapVersioningBuilder(result, { ...state, validated: state.validated || isWhere })
-      : result;
+    return isBuilder(result) ? wrapVersioningBuilder(result, state) : result;
   };
 }
 
@@ -546,6 +581,11 @@ function resolveVersionedMember(
 ) {
   if (prop === "execute") {
     return createVersionedExecute(target, state);
+  }
+  if (PROMISE_METHODS.has(prop)) {
+    // then/catch/finally must run the checked execute, not the raw builder's own execution
+    const execute = createVersionedExecute(target, state);
+    return (...args: any[]) => (execute() as any)[prop](...args);
   }
   const value = Reflect.get(target, prop, receiver);
   return typeof value === "function" ? createVersionedMethod(target, value, prop, state) : value;
@@ -571,7 +611,7 @@ function applyVersioningIfNeeded<TTable extends MySqlTable>(
     return builder;
   }
   const info = resolveTableVersionInfo(table, options);
-  return info ? wrapVersioningBuilder(builder, { info, kind, validated: false }) : builder;
+  return info ? wrapVersioningBuilder(builder, { info, kind }) : builder;
 }
 
 /**

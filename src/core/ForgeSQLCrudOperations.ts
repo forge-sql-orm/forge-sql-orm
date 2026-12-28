@@ -5,9 +5,13 @@ import { ForgeSqlOrmOptions } from "..";
 import { VerioningModificationForgeSQL, ForgeSqlOperation } from "./ForgeSQLQueryBuilder";
 import { AnyMySqlTable } from "drizzle-orm/mysql-core";
 import type { MySqlUpdateSetSource } from "drizzle-orm/mysql-core/query-builders/update";
-import { and, AnyColumn, eq, getTableName, InferInsertModel, SQL } from "drizzle-orm";
+import { and, AnyColumn, eq, getTableName, InferInsertModel, SQL, sql } from "drizzle-orm";
 import { getPrimaryKeys, getTableMetadata } from "../utils";
-import { OptimisticLockingError, runInVersioningContext } from "../utils/versioningContextUtils";
+import {
+  baseSqlType,
+  OptimisticLockingError,
+  runInVersioningContext,
+} from "../utils/versioningContextUtils";
 import { saveTableIfInsideCacheContext } from "../utils/cacheContextUtils";
 
 /**
@@ -55,11 +59,11 @@ export class ForgeSQLCrudOperations implements VerioningModificationForgeSQL {
     const { tableName, columns } = getTableMetadata(schema);
     const versionMetadata = this.validateVersionField(tableName, columns);
 
-    // The version field is initialized by the versioning context (see executeWithVersioningContext)
-    const duplicateUpdateKeys = Object.keys(models[0]);
-    if (versionMetadata && !duplicateUpdateKeys.includes(versionMetadata.fieldName)) {
-      duplicateUpdateKeys.push(versionMetadata.fieldName);
-    }
+    // On duplicate key every column of the batch takes the incoming value. The version field is left out:
+    // the versioning context advances it (see executeWithVersioningContext).
+    const duplicateUpdateKeys = [...new Set(models.flatMap((model) => Object.keys(model)))].filter(
+      (key) => key in columns && key !== versionMetadata?.fieldName,
+    );
 
     const result = await runInVersioningContext(async () => {
       const queryBuilder = this.forgeOperations
@@ -70,7 +74,10 @@ export class ForgeSQLCrudOperations implements VerioningModificationForgeSQL {
       return updateIfExists
         ? await queryBuilder.onDuplicateKeyUpdate({
             set: Object.fromEntries(
-              duplicateUpdateKeys.map((key) => [key, columns[key]]),
+              duplicateUpdateKeys.map((key) => [
+                key,
+                sql`values(${sql.identifier(columns[key].name)})`,
+              ]),
             ) as MySqlUpdateSetSource<T>,
           })
         : await queryBuilder;
@@ -337,7 +344,7 @@ export class ForgeSQLCrudOperations implements VerioningModificationForgeSQL {
     tableName: string,
   ): boolean {
     const supportedTypes = ["datetime", "timestamp", "int", "number", "decimal"];
-    const isSupportedType = supportedTypes.includes(fieldType);
+    const isSupportedType = supportedTypes.includes(baseSqlType(fieldType));
 
     if (!isSupportedType) {
       // eslint-disable-next-line no-console
@@ -434,7 +441,7 @@ export class ForgeSQLCrudOperations implements VerioningModificationForgeSQL {
    */
   private calculateNewVersionValue(fieldType: string, currentVersion: unknown): Date | number {
     const dateTimeTypes = ["datetime", "timestamp"];
-    return dateTimeTypes.includes(fieldType) ? new Date() : Number(currentVersion) + 1;
+    return dateTimeTypes.includes(baseSqlType(fieldType)) ? new Date() : Number(currentVersion) + 1;
   }
 
   /**

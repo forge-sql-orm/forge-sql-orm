@@ -1357,6 +1357,8 @@ On every successful write the version is moved forward: `datetime` / `timestamp`
 - `integer` - Numeric version increment
 - `decimal` - Numeric version increment
 
+Type modifiers are fine: `datetime(3)`, `decimal(20,0)` and `int unsigned` are recognized as `datetime`, `decimal` and `int`.
+
 > The version column must be declared `NOT NULL` and must exist in the table. If the field is missing, nullable or of an unsupported type, versioning is **skipped** for that table (the by-id API logs a warning) — no error is thrown.
 
 ### Configuration
@@ -1411,11 +1413,13 @@ await forgeSQL.executeWithVersioningContext(async () => {
 
 Rules inside the context (for tables with a version field):
 
-- `insert`: the version is initialized automatically (also bumped in `onDuplicateKeyUpdate`).
+- `insert`: the version is initialized automatically (also bumped in `onDuplicateKeyUpdate`, unless you set it explicitly there). `modifyWithVersioning().insert(..., updateIfExists = true)` takes the incoming values for every column of the batch on duplicate key and advances the version.
 - `update` / `delete`: `where()` is required and must consist only of `AND`-ed `eq()` conditions that include the primary key (all columns of a composite key) and the version. Otherwise an error is thrown before the query is sent (`or()`, `inArray()`, raw `sql` are rejected).
 - `update` / `delete`: if no row was affected, an `OptimisticLockingError` (`Optimistic locking failed: record in table <name> has been modified`) is thrown. The by-id API throws a plain `Error` with the same `Optimistic locking failed: record with primary key <id> has been modified` prefix.
 - If `set()` does not contain the version field, it is bumped automatically; an explicitly passed version value is used as is.
+- `insert().select(...)` (INSERT ... SELECT) is rejected for versioned tables, because the version cannot be initialized; use `insert().values(...)`.
 - Tables without a configured `versionField` (and everything when `disableOptimisticLocking` is `true`) are not affected.
+- **Create the builder inside the callback.** A builder created _outside_ the context is never versioned, even if it is awaited inside it: it would run without the version condition and silently overwrite concurrent changes. Keep the whole `update(...).set(...).where(...)` chain inside `executeWithVersioningContext`.
 - `update` / `delete` require a primary key. For a composite primary key, `where()` must contain `eq()` for **every** key column plus the version. (The by-id API, `updateById` / `deleteById`, supports single-column keys only.)
 
 Handling a conflict:
@@ -1443,7 +1447,7 @@ Use `executeWithVersioningContextAndReturnValue` to return a value from the cont
 
 ```typescript
 const updated = await forgeSQL.executeWithVersioningContextAndReturnValue(async () => {
-  const [user] = await forgeSQL.select().from(users).where(eq(users.id, 1));
+  const [user] = await forgeSQL.selectFrom(users).where(eq(users.id, 1));
   await forgeSQL
     .update(users)
     .set({ name: "New name" })
