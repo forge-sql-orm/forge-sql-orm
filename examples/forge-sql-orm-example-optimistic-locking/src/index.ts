@@ -5,7 +5,8 @@ import Resolver, { Request } from "@forge/resolver";
 import ForgeSQL from "forge-sql-orm";
 import migration from "./migration";
 import { AnyMySqlTable } from "drizzle-orm/mysql-core";
-import { InferInsertModel } from "drizzle-orm";
+import { and, eq, getTableColumns, InferInsertModel } from "drizzle-orm";
+import type { MySqlUpdateSetSource } from "drizzle-orm/mysql-core/query-builders/update";
 import {
   getTableMetadata,
   dropSchemaMigrations,
@@ -115,64 +116,78 @@ resolver.define(
   },
 );
 
-resolver.define(
-  "update",
-  async (
-    req: Request<{
-      objectName: string;
-      data:
-        | InferInsertModel<typeof testData>
-        | InferInsertModel<typeof testDataOptimisticNumber>
-        | InferInsertModel<typeof testDataOptimisticDate>
-        | InferInsertModel<typeof testDataOptimisticTimestamp>;
-    }>,
-  ): Promise<string> => {
-    try {
-      const { objectName, data } = req.payload;
-      switch (objectName) {
-        case "WITHOUT_VERSIONING": {
-          await forgeSQL
-            .modifyWithVersioning()
-            .updateById(data as InferInsertModel<typeof testData>, testData);
-          return "SUCCESS";
-        }
-        case "OPTIMISTIC_NUMBER": {
-          await forgeSQL
-            .modifyWithVersioning()
-            .updateById(
-              data as InferInsertModel<typeof testDataOptimisticNumber>,
-              testDataOptimisticNumber,
-            );
-          return "SUCCESS";
-        }
-        case "OPTIMISTIC_DATE": {
-          await forgeSQL
-            .modifyWithVersioning()
-            .updateById(
-              data as InferInsertModel<typeof testDataOptimisticDate>,
-              testDataOptimisticDate,
-            );
-          return "SUCCESS";
-        }
-        case "OPTIMISTIC_TIMESTAMP": {
-          await forgeSQL
-            .modifyWithVersioning()
-            .updateById(
-              data as InferInsertModel<typeof testDataOptimisticTimestamp>,
-              testDataOptimisticTimestamp,
-            );
-          return "SUCCESS";
-        }
-        default: {
-          throw new Error("unsupported " + objectName);
-        }
-      }
-    } catch (e) {
-      console.error(e.message, e);
-      return e.message;
+type UpdateMode = "BY_ID" | "CONTEXT";
+
+type UpdatePayload = {
+  objectName: string;
+  /** BY_ID: `modifyWithVersioning().updateById`; CONTEXT: native Drizzle inside `executeWithVersioningContext` */
+  mode?: UpdateMode;
+  data:
+    | InferInsertModel<typeof testData>
+    | InferInsertModel<typeof testDataOptimisticNumber>
+    | InferInsertModel<typeof testDataOptimisticDate>
+    | InferInsertModel<typeof testDataOptimisticTimestamp>;
+};
+
+/** Table behind every tab; `versionKey` is the version column (the same as in `additionalMetadata`) */
+const UPDATE_TARGETS: Record<string, { table: AnyMySqlTable; versionKey?: string }> = {
+  WITHOUT_VERSIONING: { table: testData },
+  OPTIMISTIC_NUMBER: { table: testDataOptimisticNumber, versionKey: "version" },
+  OPTIMISTIC_DATE: { table: testDataOptimisticDate, versionKey: "version" },
+  OPTIMISTIC_TIMESTAMP: { table: testDataOptimisticTimestamp, versionKey: "version" },
+};
+
+/**
+ * Scheme 1 - by id: the ORM reads/uses the version, builds `WHERE id = ? AND version = ?`
+ * and increments the version.
+ */
+const updateById = async (table: AnyMySqlTable, data: Record<string, unknown>): Promise<void> => {
+  await forgeSQL.modifyWithVersioning().updateById(data as InferInsertModel<typeof table>, table);
+};
+
+/**
+ * Scheme 2 - versioning context: regular Drizzle `update().set().where()`.
+ * Inside the context the version is incremented automatically and `where()` must contain
+ * the primary key and the version read earlier; no matched row => OptimisticLockingError.
+ */
+const updateInContext = async (
+  table: AnyMySqlTable,
+  versionKey: string | undefined,
+  data: Record<string, unknown>,
+): Promise<void> => {
+  const columns = getTableColumns(table);
+  const { id, version, ...changes } = data;
+  const conditions = [eq(columns.id, id)];
+  if (versionKey) {
+    conditions.push(eq(columns[versionKey], version));
+  }
+  await forgeSQL.executeWithVersioningContext(async () => {
+    await forgeSQL
+      .update(table)
+      .set(changes as MySqlUpdateSetSource<typeof table>)
+      .where(and(...conditions));
+  });
+};
+
+resolver.define("update", async (req: Request<UpdatePayload>): Promise<string> => {
+  try {
+    const { objectName, data, mode = "BY_ID" } = req.payload;
+    const target = UPDATE_TARGETS[objectName];
+    if (!target) {
+      throw new Error("unsupported " + objectName);
     }
-  },
-);
+    const values = data as Record<string, unknown>;
+    if (mode === "CONTEXT") {
+      await updateInContext(target.table, target.versionKey, values);
+    } else {
+      await updateById(target.table, values);
+    }
+    return "SUCCESS";
+  } catch (e) {
+    console.error(e.message, e);
+    return e.message;
+  }
+});
 
 export const handler = resolver.getDefinitions();
 

@@ -27,3 +27,23 @@ export const UPDATE_TYPES: UPDATE_TYPE[] = Object.keys(UPDATE_TYPE_ENUM).filter(
 ) as UPDATE_TYPE[];
 
 export type UPDATE_TYPE = keyof typeof UPDATE_TYPE_ENUM;
+
+/**
+ * How the update is executed on the backend:
+ * - BY_ID: `forgeSQL.modifyWithVersioning().updateById(...)`
+ * - CONTEXT: native Drizzle `update().set().where()` inside `forgeSQL.executeWithVersioningContext(...)`
+ */
+export type UPDATE_MODE = "BY_ID" | "CONTEXT";
+
+export const UPDATE_MODES: Record<UPDATE_MODE, { title: string; description: string }> = {
+  BY_ID: {
+    title: "By id (modifyWithVersioning)",
+    description:
+      "forgeSQL.modifyWithVersioning().updateById(data, table): the ORM builds WHERE id = ? AND version = ? from the version you send.",
+  },
+  CONTEXT: {
+    title: "Drizzle context (executeWithVersioningContext)",
+    description:
+      "forgeSQL.executeWithVersioningContext(() => forgeSQL.update(table).set(...).where(and(eq(id), eq(version)))): regular Drizzle query, optimistic locking is enforced by the context.",
+  },
+};

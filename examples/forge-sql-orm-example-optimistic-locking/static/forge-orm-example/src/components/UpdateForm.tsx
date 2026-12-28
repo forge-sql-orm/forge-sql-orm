@@ -3,12 +3,19 @@
 
 import { useRootStore } from "../store";
 import { useState } from "react";
-import { CreatedResponse, CreatedResponseDataType, UPDATE_TYPE } from "../utils/Constants";
+import {
+  CreatedResponse,
+  CreatedResponseDataType,
+  UPDATE_MODE,
+  UPDATE_MODES,
+  UPDATE_TYPE,
+} from "../utils/Constants";
 import { invoke } from "@forge/bridge";
 
 export default function UpdateForm(props: { type: UPDATE_TYPE }) {
   const { stateStore } = useRootStore();
   const [status, setStatus] = useState<string>("");
+  const [mode, setMode] = useState<UPDATE_MODE>("BY_ID");
   const [formData, setFormData] = useState<{ testNameColumn?: string; testDateColumn?: string }>(
     {},
   );
@@ -34,6 +41,7 @@ export default function UpdateForm(props: { type: UPDATE_TYPE }) {
     const status: string = await invoke<string>("update", {
       data: newData,
       objectName: props.type,
+      mode,
     });
     setStatus(status);
   };
@@ -81,6 +89,25 @@ export default function UpdateForm(props: { type: UPDATE_TYPE }) {
           Back to main
         </button>
       </div>
+      <br />
+      <fieldset>
+        <legend>Update scheme</legend>
+        {(Object.keys(UPDATE_MODES) as UPDATE_MODE[]).map((key) => (
+          <div key={key}>
+            <label>
+              <input
+                type="radio"
+                name="updateMode"
+                value={key}
+                checked={mode === key}
+                onChange={() => setMode(key)}
+              />{" "}
+              <b>{UPDATE_MODES[key].title}</b>
+            </label>
+            {mode === key ? <div>{UPDATE_MODES[key].description}</div> : null}
+          </div>
+        ))}
+      </fieldset>
       <br />
       <form onSubmit={handleSubmit}>
         <div key="testNameColumn">

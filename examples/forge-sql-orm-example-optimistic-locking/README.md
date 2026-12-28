@@ -90,6 +90,13 @@ The application is available as a global Jira page titled **Forge SQL ORM Optimi
   2. In the other tab, attempt to update the same record.
   3. The second update will fail if the record was modified already, indicating that the version is out of date.
 
+- **Update scheme:**  
+  The update form has an **Update scheme** switch that selects how the backend performs the update. Both schemes use the same `additionalMetadata` configuration and fail the same way on a stale version:
+  - **By id (`modifyWithVersioning`)** – `forgeSQL.modifyWithVersioning().updateById(data, table)`. The ORM builds `WHERE id = ? AND version = ?` from the version you send and increments it.
+  - **Drizzle context (`executeWithVersioningContext`)** – a regular Drizzle `forgeSQL.update(table).set(...).where(and(eq(id), eq(version)))` executed inside `forgeSQL.executeWithVersioningContext(...)`. The version is incremented automatically and an `OptimisticLockingError` is thrown when no row matched.
+
+  See `updateById` / `updateInContext` in [`src/index.ts`](src/index.ts).
+
 - **Reset All:**  
   A **Reset All** button is provided to revert all data to its initial state, allowing you to start fresh with each test.
 
