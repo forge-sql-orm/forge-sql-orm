@@ -33,7 +33,8 @@ export class ForgeSQLCrudOperations implements VerioningModificationForgeSQL {
    * If a version field exists in the schema, versioning is applied.
    *
    * This method automatically handles:
-   * - Version field initialization for optimistic locking
+   * - Version field initialization for optimistic locking (a version passed in the models is overwritten;
+   *   with `updateIfExists` the version is also advanced on duplicate-key updates)
    * - Batch insertion for multiple records
    * - Duplicate key handling with optional updates
    *
@@ -128,7 +129,7 @@ export class ForgeSQLCrudOperations implements VerioningModificationForgeSQL {
    *
    * This method automatically handles:
    * - Primary key validation
-   * - Version field retrieval and validation
+   * - Version field retrieval and validation (a version passed in the entity is used as the expected version)
    * - Optimistic locking conflict detection
    * - Version field incrementation
    *
@@ -236,6 +237,11 @@ export class ForgeSQLCrudOperations implements VerioningModificationForgeSQL {
   /**
    * Updates specified fields of records based on provided conditions.
    * This method does not support versioning and should be used with caution.
+   *
+   * ⚠️ Do not call it inside `executeWithVersioningContext()` for a table with a configured `versionField`:
+   * the context requires `where` to consist only of AND-ed `eq()` conditions on the primary key and the version
+   * and would reject an arbitrary condition. Call it outside of the context.
+   *
    *
    * @template T - The type of the table schema
    * @param {Partial<InferInsertModel<T>>} updateData - The data to update

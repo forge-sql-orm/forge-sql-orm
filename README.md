@@ -1346,7 +1346,9 @@ Two ways to use it, both driven by the same `additionalMetadata` configuration a
 2. **Write** with a condition on that version: `UPDATE ... SET ..., version = <next> WHERE id = ? AND version = <read version>` (same for `DELETE`).
 3. **Check** the result: if no row was affected, somebody else changed (or deleted) the record in between, and the operation fails with `Optimistic locking failed` instead of silently overwriting their changes.
 
-On every successful write the version is moved forward: `datetime` / `timestamp` fields get the current date, numeric fields get `version + 1` (calculated atomically by the database). On `insert` the version is initialized (current date or `1`).
+On every successful write the version is moved forward: `datetime` / `timestamp` fields get the current date, numeric fields get `version + 1` (calculated atomically by the database). On `insert` the version is initialized (current date or `1`; a version passed in the values is overwritten).
+
+> `datetime` / `timestamp` columns normally have one-second resolution, so two writes within the same second get the same version value and cannot be told apart. Prefer a numeric version column when concurrent writes to the same row are frequent.
 
 ### Supported Version Field Types
 

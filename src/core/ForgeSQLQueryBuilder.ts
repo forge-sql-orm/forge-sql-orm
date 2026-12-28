@@ -204,11 +204,13 @@ export interface QueryBuilderForgeSql {
   /**
    * Creates an insert query builder.
    *
-   * ⚠️ **IMPORTANT**: This method does NOT support optimistic locking/versioning.
-   * For versioned inserts, use `modifyWithVersioning().insert()` or `modifyWithVersioningAndEvictCache().insert()` instead.
+   * ⚠️ **NOTE**: Optimistic locking is applied only inside `executeWithVersioningContext()`.
+   * Inside the context, tables with a configured `versionField` are versioned automatically;
+   * outside of it this builder does NOT use optimistic locking.
+   * For by-id inserts, use `modifyWithVersioning().insert()` or `modifyWithVersioningAndEvictCache().insert()`.
    *
    * @param table - The table to insert into
-   * @returns Insert query builder (no versioning, no cache management)
+   * @returns Insert query builder (versioned only inside `executeWithVersioningContext`, no cache management)
    */
   insert<TTable extends MySqlTable>(
     table: TTable,
@@ -217,11 +219,13 @@ export interface QueryBuilderForgeSql {
   /**
    * Creates an update query builder.
    *
-   * ⚠️ **IMPORTANT**: This method does NOT support optimistic locking/versioning.
-   * For versioned updates, use `modifyWithVersioning().updateById()` or `modifyWithVersioningAndEvictCache().updateById()` instead.
+   * ⚠️ **NOTE**: Optimistic locking is applied only inside `executeWithVersioningContext()`.
+   * Inside the context, tables with a configured `versionField` are versioned automatically;
+   * outside of it this builder does NOT use optimistic locking.
+   * For by-id updates, use `modifyWithVersioning().updateById()` or `modifyWithVersioningAndEvictCache().updateById()`.
    *
    * @param table - The table to update
-   * @returns Update query builder (no versioning, no cache management)
+   * @returns Update query builder (versioned only inside `executeWithVersioningContext`, no cache management)
    */
   update<TTable extends MySqlTable>(
     table: TTable,
@@ -230,11 +234,13 @@ export interface QueryBuilderForgeSql {
   /**
    * Creates a delete query builder.
    *
-   * ⚠️ **IMPORTANT**: This method does NOT support optimistic locking/versioning.
-   * For versioned deletes, use `modifyWithVersioning().deleteById()` or `modifyWithVersioningAndEvictCache().deleteById()` instead.
+   * ⚠️ **NOTE**: Optimistic locking is applied only inside `executeWithVersioningContext()`.
+   * Inside the context, tables with a configured `versionField` are versioned automatically;
+   * outside of it this builder does NOT use optimistic locking.
+   * For by-id deletes, use `modifyWithVersioning().deleteById()` or `modifyWithVersioningAndEvictCache().deleteById()`.
    *
    * @param table - The table to delete from
-   * @returns Delete query builder (no versioning, no cache management)
+   * @returns Delete query builder (versioned only inside `executeWithVersioningContext`, no cache management)
    */
   delete<TTable extends MySqlTable>(
     table: TTable,
@@ -623,6 +629,9 @@ export interface QueryBuilderForgeSql {
 export interface VerioningModificationForgeSQL {
   /**
    * Inserts multiple records into the database.
+   * If a version field is configured for the table, it is initialized automatically
+   * (current date for `datetime` / `timestamp`, `1` for numeric fields); a value passed in the models is overwritten.
+   * With `updateIfExists`, the version is also advanced when an existing row is updated.
    * @template T - The type of the table schema
    * @param {T} schema - The entity schema
    * @param {InferInsertModel<T>[]} models - The list of entities to insert
@@ -638,20 +647,28 @@ export interface VerioningModificationForgeSQL {
 
   /**
    * Deletes a record by its ID.
+   * If a version field is configured for the table, the current version is read and used in the
+   * delete condition, so the record is not deleted if it was modified concurrently.
+   * Only single-column primary keys are supported.
    * @template T - The type of the table schema
    * @param {unknown} id - The ID of the record to delete
    * @param {T} schema - The entity schema
    * @returns {Promise<number>} The number of rows affected
    * @throws {Error} If the delete operation fails
+   * @throws {Error} If optimistic locking check fails (the record was modified or deleted concurrently)
    */
   deleteById<T extends AnyMySqlTable>(id: unknown, schema: T): Promise<number>;
 
   /**
    * Updates a record by its ID with optimistic locking support.
    * If a version field is defined in the schema, versioning is applied:
-   * - the current record version is retrieved
-   * - checked for concurrent modifications
-   * - and then incremented
+   * - the expected version is taken from the entity when it contains the version field,
+   *   otherwise the current version is read from the database
+   * - the update is applied only if the stored version still equals the expected one
+   * - the version is then incremented
+   *
+   * Pass the version you originally read to detect changes made after that read.
+   * Only single-column primary keys are supported.
    *
    * @template T - The type of the table schema
    * @param {Partial<InferInsertModel<T>>} entity - The entity with updated values
@@ -669,6 +686,10 @@ export interface VerioningModificationForgeSQL {
    * Updates specified fields of records based on provided conditions.
    * If the "where" parameter is not provided, the WHERE clause is built from the entity fields
    * that are not included in the list of fields to update.
+   *
+   * ⚠️ This method does not support versioning. Do not call it inside `executeWithVersioningContext()` for a
+   * table with a configured `versionField`: the context requires `where` to consist only of AND-ed `eq()`
+   * conditions on the primary key and the version and would reject an arbitrary condition.
    *
    * @template T - The type of the table schema
    * @param {Partial<InferInsertModel<T>>} updateData - The object containing values to update
@@ -839,7 +860,10 @@ export interface ForgeSqlOrmOptions {
   logRawSqlQuery?: boolean;
   /** Whether to log cache operations (hits, misses, evictions) */
   logCache?: boolean;
-  /** Whether to disable optimistic locking for update operations */
+  /**
+   * Disables optimistic locking for both `modifyWithVersioning()` and `executeWithVersioningContext()`.
+   * When `true`, tables are treated as if no `versionField` were configured.
+   */
   disableOptimisticLocking?: boolean;
   /** Default Cache TTL (Time To Live) in seconds */
   cacheTTL?: number;
@@ -852,16 +876,15 @@ export interface ForgeSqlOrmOptions {
    * Additional metadata for table configuration.
    * Allows specifying table-specific settings and behaviors such as version fields for optimistic locking.
    *
+   * The version column must exist in the table, be `NOT NULL` and be of type `datetime`, `timestamp`,
+   * `int` or `decimal`; otherwise versioning is skipped for that table.
+   *
    * @example
    * ```typescript
    * {
    *   users: {
    *     tableName: "users",
-   *     versionField: {
-   *       fieldName: "updatedAt",
-   *       type: "datetime",
-   *       nullable: false
-   *     }
+   *     versionField: { fieldName: "updatedAt" }
    *   }
    * }
    * ```

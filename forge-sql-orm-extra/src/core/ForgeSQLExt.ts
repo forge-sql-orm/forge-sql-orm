@@ -233,11 +233,13 @@ export interface QueryBuilderForgeSqlExt extends QueryBuilderForgeSql {
   /**
    * Creates an insert query builder that automatically evicts cache after execution.
    *
-   * ⚠️ **IMPORTANT**: This method does NOT support optimistic locking/versioning.
-   * For versioned inserts, use `modifyWithVersioning().insert()` or `modifyWithVersioningAndEvictCache().insert()` instead.
+   * ⚠️ **NOTE**: Optimistic locking is applied only inside `executeWithVersioningContext()`.
+   * Inside the context, tables with a configured `versionField` are versioned automatically;
+   * outside of it this builder does NOT use optimistic locking.
+   * For by-id inserts, use `modifyWithVersioning().insert()` or `modifyWithVersioningAndEvictCache().insert()`.
    *
    * @param table - The table to insert into
-   * @returns Insert query builder with automatic cache eviction (no versioning)
+   * @returns Insert query builder with automatic cache eviction (versioned only inside `executeWithVersioningContext`)
    */
   insertAndEvictCache<TTable extends MySqlTable>(
     table: TTable,
@@ -246,11 +248,13 @@ export interface QueryBuilderForgeSqlExt extends QueryBuilderForgeSql {
   /**
    * Creates an update query builder that automatically evicts cache after execution.
    *
-   * ⚠️ **IMPORTANT**: This method does NOT support optimistic locking/versioning.
-   * For versioned updates, use `modifyWithVersioning().updateById()` or `modifyWithVersioningAndEvictCache().updateById()` instead.
+   * ⚠️ **NOTE**: Optimistic locking is applied only inside `executeWithVersioningContext()`.
+   * Inside the context, tables with a configured `versionField` are versioned automatically;
+   * outside of it this builder does NOT use optimistic locking.
+   * For by-id updates, use `modifyWithVersioning().updateById()` or `modifyWithVersioningAndEvictCache().updateById()`.
    *
    * @param table - The table to update
-   * @returns Update query builder with automatic cache eviction (no versioning)
+   * @returns Update query builder with automatic cache eviction (versioned only inside `executeWithVersioningContext`)
    */
   updateAndEvictCache<TTable extends MySqlTable>(
     table: TTable,
@@ -259,11 +263,13 @@ export interface QueryBuilderForgeSqlExt extends QueryBuilderForgeSql {
   /**
    * Creates a delete query builder that automatically evicts cache after execution.
    *
-   * ⚠️ **IMPORTANT**: This method does NOT support optimistic locking/versioning.
-   * For versioned deletes, use `modifyWithVersioning().deleteById()` or `modifyWithVersioningAndEvictCache().deleteById()` instead.
+   * ⚠️ **NOTE**: Optimistic locking is applied only inside `executeWithVersioningContext()`.
+   * Inside the context, tables with a configured `versionField` are versioned automatically;
+   * outside of it this builder does NOT use optimistic locking.
+   * For by-id deletes, use `modifyWithVersioning().deleteById()` or `modifyWithVersioningAndEvictCache().deleteById()`.
    *
    * @param table - The table to delete from
-   * @returns Delete query builder with automatic cache eviction (no versioning)
+   * @returns Delete query builder with automatic cache eviction (versioned only inside `executeWithVersioningContext`)
    */
   deleteAndEvictCache<TTable extends MySqlTable>(
     table: TTable,

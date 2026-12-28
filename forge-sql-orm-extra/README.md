@@ -465,14 +465,16 @@ const optimizedData = await forgeSQL.executeWithLocalCacheContextAndReturnValue(
 
 ## Choosing the Right Method - ForgeSQL ORM
 
+> **⚠️ Context** in the _Versioning_ column: the builder does not use optimistic locking by default, but enforces it for tables with a `versionField` when it runs inside `forgeSQL.executeWithVersioningContext(...)` (or `runInVersioningContext(...)` with direct Drizzle). See [Optimistic Locking](https://github.com/forge-sql-orm/forge-sql-orm/blob/master/README.md#optimistic-locking) in the core README.
+
 | Method                                | Use Case                                                    | Versioning | Cache Management     |
 | ------------------------------------- | ----------------------------------------------------------- | ---------- | -------------------- |
 | `modifyWithVersioningAndEvictCache()` | High-concurrency scenarios with Cache support               | ✅ Yes     | ✅ Yes               |
 | `modifyWithVersioning()`              | High-concurrency scenarios                                  | ✅ Yes     | Cache Context        |
-| `insertAndEvictCache()`               | Simple inserts                                              | ❌ No      | ✅ Yes               |
-| `updateAndEvictCache()`               | Simple updates                                              | ❌ No      | ✅ Yes               |
-| `deleteAndEvictCache()`               | Simple deletes                                              | ❌ No      | ✅ Yes               |
-| `insert/update/delete`                | Basic Drizzle operations                                    | ❌ No      | Cache Context        |
+| `insertAndEvictCache()`               | Simple inserts                                              | ⚠️ Context | ✅ Yes               |
+| `updateAndEvictCache()`               | Simple updates                                              | ⚠️ Context | ✅ Yes               |
+| `deleteAndEvictCache()`               | Simple deletes                                              | ⚠️ Context | ✅ Yes               |
+| `insert/update/delete`                | Basic Drizzle operations                                    | ⚠️ Context | Cache Context        |
 | `selectFrom()`                        | All-column queries with field aliasing                      | ❌ No      | Local Cache          |
 | `selectDistinctFrom()`                | Distinct all-column queries with field aliasing             | ❌ No      | Local Cache          |
 | `selectCacheableFrom()`               | All-column queries with field aliasing and caching          | ❌ No      | Local + Global Cache |
@@ -485,13 +487,15 @@ const optimizedData = await forgeSQL.executeWithLocalCacheContextAndReturnValue(
 
 ## Choosing the Right Method - Direct Drizzle
 
+> **⚠️ Context** in the _Versioning_ column: the builder does not use optimistic locking by default, but enforces it for tables with a `versionField` when it runs inside `forgeSQL.executeWithVersioningContext(...)` (or `runInVersioningContext(...)` with direct Drizzle). See [Optimistic Locking](https://github.com/forge-sql-orm/forge-sql-orm/blob/master/README.md#optimistic-locking) in the core README.
+
 | Method                                                                 | Use Case                                                                                                               | Versioning | Cache Management     |
 | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ---------- | -------------------- |
-| `insertWithCacheContext/insertWithCacheContext/updateWithCacheContext` | Basic Drizzle operations                                                                                               | ❌ No      | Cache Context        |
-| `insertAndEvictCache()`                                                | Simple inserts without conflicts                                                                                       | ❌ No      | ✅ Yes               |
-| `updateAndEvictCache()`                                                | Simple updates without conflicts                                                                                       | ❌ No      | ✅ Yes               |
-| `deleteAndEvictCache()`                                                | Simple deletes without conflicts                                                                                       | ❌ No      | ✅ Yes               |
-| `insert/update/delete`                                                 | Basic Drizzle operations                                                                                               | ❌ No      | ❌ No                |
+| `insertWithCacheContext/insertWithCacheContext/updateWithCacheContext` | Basic Drizzle operations                                                                                               | ⚠️ Context | Cache Context        |
+| `insertAndEvictCache()`                                                | Simple inserts without conflicts                                                                                       | ⚠️ Context | ✅ Yes               |
+| `updateAndEvictCache()`                                                | Simple updates without conflicts                                                                                       | ⚠️ Context | ✅ Yes               |
+| `deleteAndEvictCache()`                                                | Simple deletes without conflicts                                                                                       | ⚠️ Context | ✅ Yes               |
+| `insert/update/delete`                                                 | Basic Drizzle operations                                                                                               | ⚠️ Context | ❌ No                |
 | `selectFrom()`                                                         | All-column queries with field aliasing                                                                                 | ❌ No      | Local Cache          |
 | `selectDistinctFrom()`                                                 | Distinct all-column queries with field aliasing                                                                        | ❌ No      | Local Cache          |
 | `selectCacheableFrom()`                                                | All-column queries with field aliasing and caching                                                                     | ❌ No      | Local + Global Cache |
