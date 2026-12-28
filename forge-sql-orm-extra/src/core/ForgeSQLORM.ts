@@ -330,6 +330,27 @@ class ForgeSQLORMCacheImpl implements ForgeSqlOperationExt {
   executeWithLocalContext(cacheContext: () => Promise<void>): Promise<void> {
     return this.forgeSQLORM.executeWithLocalContext(cacheContext);
   }
+
+  /**
+   * Executes operations within a versioning (optimistic locking) context.
+   * Inside the context insert/update/delete enforce optimistic locking for tables with a version field.
+   *
+   * @param versioningContext - Function containing operations that must use optimistic locking
+   * @returns Promise that resolves when all operations are complete
+   */
+  executeWithVersioningContext(versioningContext: () => Promise<void>): Promise<void> {
+    return this.forgeSQLORM.executeWithVersioningContext(versioningContext);
+  }
+
+  /**
+   * Executes operations within a versioning (optimistic locking) context and returns a value.
+   *
+   * @param versioningContext - Function containing operations that must use optimistic locking
+   * @returns Promise that resolves to the return value of the versioningContext function
+   */
+  executeWithVersioningContextAndReturnValue<T>(versioningContext: () => Promise<T>): Promise<T> {
+    return this.forgeSQLORM.executeWithVersioningContextAndReturnValue(versioningContext);
+  }
   /**
    * Creates an insert query builder.
    *
@@ -1096,6 +1117,27 @@ class ForgeSQLORMExt implements ForgeSqlOperationExt {
    */
   executeWithLocalCacheContextAndReturnValue<T>(cacheContext: () => Promise<T>): Promise<T> {
     return this.ormInstance.executeWithLocalCacheContextAndReturnValue(cacheContext);
+  }
+
+  /**
+   * Executes operations within a versioning (optimistic locking) context.
+   * Inside the context insert/update/delete enforce optimistic locking for tables with a version field.
+   *
+   * @param versioningContext - Function containing operations that must use optimistic locking
+   * @returns Promise that resolves when all operations are complete
+   */
+  executeWithVersioningContext(versioningContext: () => Promise<void>): Promise<void> {
+    return this.ormInstance.executeWithVersioningContext(versioningContext);
+  }
+
+  /**
+   * Executes operations within a versioning (optimistic locking) context and returns a value.
+   *
+   * @param versioningContext - Function containing operations that must use optimistic locking
+   * @returns Promise that resolves to the return value of the versioningContext function
+   */
+  executeWithVersioningContextAndReturnValue<T>(versioningContext: () => Promise<T>): Promise<T> {
+    return this.ormInstance.executeWithVersioningContextAndReturnValue(versioningContext);
   }
 
   /**

@@ -446,68 +446,97 @@ function createCacheEvictBuilder<TTable extends MySqlTable, TBuilder>(
  * - delete: where() must contain eq(primaryKey) and eq(version)
  * - update/delete: throws if no row was affected (the record was modified concurrently)
  */
-function wrapVersioningBuilder(
-  rawBuilder: any,
-  info: TableVersionInfo,
-  kind: "insert" | "update" | "delete",
-  validated: boolean = false,
-): any {
+type VersioningKind = "insert" | "update" | "delete";
+
+type ArgsTransformer = (info: TableVersionInfo, args: any[]) => any[];
+
+/** update().set(): bump the version unless it is given explicitly (e.g. computed by updateById) */
+const transformUpdateSet: ArgsTransformer = (info, args) =>
+  args[0]?.[info.versionKey] === undefined
+    ? [{ ...args[0], [info.versionKey]: nextVersionValue(info) }]
+    : args;
+
+/** insert().values(): initialize the version of every inserted row */
+const transformInsertValues: ArgsTransformer = (info, args) => {
   const withInitialVersion = (value: any) => ({
     ...value,
     [info.versionKey]: initialVersionValue(info),
   });
-  const transformArgs = (prop: string | symbol, args: any[]): any[] => {
-    if (kind === "update" && prop === "set") {
-      // an explicitly provided version is kept as is (e.g. computed by updateById)
-      return args[0]?.[info.versionKey] === undefined
-        ? [{ ...args[0], [info.versionKey]: nextVersionValue(info) }]
-        : args;
-    }
-    if (kind === "insert" && prop === "values") {
-      const values = args[0];
-      return [Array.isArray(values) ? values.map(withInitialVersion) : withInitialVersion(values)];
-    }
-    if (kind === "insert" && prop === "onDuplicateKeyUpdate") {
-      const set = args[0]?.set ?? {};
-      // an explicitly provided version in the duplicate-update set is kept as is
-      return [
-        info.versionKey in set
-          ? args[0]
-          : { ...args[0], set: { ...set, [info.versionKey]: nextVersionValue(info) } },
-      ];
-    }
-    return args;
-  };
+  const values = args[0];
+  return [Array.isArray(values) ? values.map(withInitialVersion) : withInitialVersion(values)];
+};
 
+/** insert().onDuplicateKeyUpdate(): bump the version unless it is given explicitly */
+const transformInsertDuplicate: ArgsTransformer = (info, args) => {
+  const set = args[0]?.set ?? {};
+  return [
+    info.versionKey in set
+      ? args[0]
+      : { ...args[0], set: { ...set, [info.versionKey]: nextVersionValue(info) } },
+  ];
+};
+
+const ARGS_TRANSFORMERS: Record<string, ArgsTransformer> = {
+  "update.set": transformUpdateSet,
+  "insert.values": transformInsertValues,
+  "insert.onDuplicateKeyUpdate": transformInsertDuplicate,
+};
+
+function transformVersioningArgs(
+  info: TableVersionInfo,
+  kind: VersioningKind,
+  prop: string | symbol,
+  args: any[],
+): any[] {
+  const transformer = typeof prop === "string" ? ARGS_TRANSFORMERS[`${kind}.${prop}`] : undefined;
+  return transformer ? transformer(info, args) : args;
+}
+
+/** execute(): validates the where() (update/delete) and fails when no row was affected */
+function createVersionedExecute(
+  target: any,
+  info: TableVersionInfo,
+  kind: VersioningKind,
+  validated: boolean,
+) {
+  return async (...args: any[]) => {
+    if (kind === "insert") {
+      return target.execute(...args);
+    }
+    if (!validated) {
+      assertVersionedWhere(undefined, info);
+    }
+    const result = await target.execute(...args);
+    if (result?.[0]?.affectedRows === 0) {
+      throw new OptimisticLockingError(info.tableName);
+    }
+    return result;
+  };
+}
+
+function wrapVersioningBuilder(
+  rawBuilder: any,
+  info: TableVersionInfo,
+  kind: VersioningKind,
+  validated: boolean = false,
+): any {
   return new Proxy(rawBuilder, {
     get(target, prop, receiver) {
       if (prop === "execute") {
-        return async (...args: any[]) => {
-          if (kind !== "insert" && !validated) {
-            assertVersionedWhere(undefined, info);
-          }
-          const result = await target.execute(...args);
-          if (kind !== "insert" && result?.[0]?.affectedRows === 0) {
-            throw new OptimisticLockingError(info.tableName);
-          }
-          return result;
-        };
+        return createVersionedExecute(target, info, kind, validated);
       }
       const value = Reflect.get(target, prop, receiver);
       if (typeof value !== "function") {
         return value;
       }
       return (...args: any[]) => {
-        let nowValidated = validated;
-        if (prop === "where" && kind !== "insert") {
+        const isWhere = prop === "where" && kind !== "insert";
+        if (isWhere) {
           assertVersionedWhere(args[0], info);
-          nowValidated = true;
         }
-        const result = value.apply(target, transformArgs(prop, args));
-        if (typeof result === "object" && result !== null && "execute" in result) {
-          return wrapVersioningBuilder(result, info, kind, nowValidated);
-        }
-        return result;
+        const result = value.apply(target, transformVersioningArgs(info, kind, prop, args));
+        const isBuilder = typeof result === "object" && result !== null && "execute" in result;
+        return isBuilder ? wrapVersioningBuilder(result, info, kind, validated || isWhere) : result;
       };
     },
   });
@@ -521,7 +550,7 @@ function applyVersioningIfNeeded<TTable extends MySqlTable>(
   builder: any,
   table: TTable,
   options: ForgeSqlOrmOptions,
-  kind: "insert" | "update" | "delete",
+  kind: VersioningKind,
 ): any {
   if (!versioningApplicationContext.getStore()) {
     return builder;

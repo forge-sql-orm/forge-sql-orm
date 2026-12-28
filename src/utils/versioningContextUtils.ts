@@ -2,7 +2,17 @@
 // SPDX-License-Identifier: MIT
 
 import { AsyncLocalStorage } from "node:async_hooks";
-import { AnyColumn, getTableColumns, getTableName, SQL, sql } from "drizzle-orm";
+import {
+  AnyColumn,
+  Column,
+  getTableColumns,
+  getTableName,
+  is,
+  Param,
+  SQL,
+  sql,
+  StringChunk,
+} from "drizzle-orm";
 import { MySqlTable } from "drizzle-orm/mysql-core";
 import type { ForgeSqlOrmOptions } from "../core/ForgeSQLQueryBuilder";
 
@@ -68,28 +78,20 @@ export function resolveTableVersionInfo(
   table: MySqlTable,
   options: ForgeSqlOrmOptions,
 ): TableVersionInfo | undefined {
-  if (options.disableOptimisticLocking) {
-    return undefined;
-  }
   const tableName = getTableName(table);
-  const versionMetadata = options.additionalMetadata?.[tableName]?.versionField;
+  const versionMetadata = options.disableOptimisticLocking
+    ? undefined
+    : options.additionalMetadata?.[tableName]?.versionField;
   if (!versionMetadata) {
     return undefined;
   }
 
   const columns = getTableColumns(table) as Record<string, AnyColumn>;
-  let versionKey = versionMetadata.fieldName;
-  let versionColumn = columns[versionKey];
-  if (!versionColumn) {
-    const found = Object.entries(columns).find(([, c]) => c.name === versionMetadata.fieldName);
-    if (found) {
-      [versionKey, versionColumn] = found;
-    }
-  }
-  if (!versionColumn || !versionColumn.notNull) {
+  const found = findVersionColumn(columns, versionMetadata.fieldName);
+  if (!found || !found.column.notNull) {
     return undefined;
   }
-  const sqlType = versionColumn.getSQLType();
+  const sqlType = found.column.getSQLType();
   if (!SUPPORTED_VERSION_TYPES.includes(sqlType)) {
     return undefined;
   }
@@ -99,12 +101,24 @@ export function resolveTableVersionInfo(
 
   return {
     tableName,
-    versionKey,
-    versionColumn,
+    versionKey: found.key,
+    versionColumn: found.column,
     isDateVersion: DATE_VERSION_TYPES.includes(sqlType),
     primaryKeyName,
     primaryKeyColumn,
   };
+}
+
+/** Finds the version column by property name first, then by database column name. */
+function findVersionColumn(
+  columns: Record<string, AnyColumn>,
+  fieldName: string,
+): { key: string; column: AnyColumn } | undefined {
+  if (columns[fieldName]) {
+    return { key: fieldName, column: columns[fieldName] };
+  }
+  const entry = Object.entries(columns).find(([, c]) => c.name === fieldName);
+  return entry ? { key: entry[0], column: entry[1] } : undefined;
 }
 
 /**
@@ -126,47 +140,49 @@ export function nextVersionValue(info: TableVersionInfo): Date | SQL {
  * Collects columns used in `column = value` conditions, joined only by AND.
  * Returns undefined when the condition contains anything else (OR, NOT, IN, <>, raw SQL, ...),
  * because such a condition cannot guarantee that the version is compared by equality.
+ *
+ * The check walks the structure of the Drizzle `SQL` object (no text parsing):
+ * - `eq(column, value)` is `[column, " = ", param]`
+ * - `and(a, b, ...)` is `["(", SQL[a, " and ", b, ...], ")"]`
  */
 export function collectAndEqualityColumns(where: SQL): AnyColumn[] | undefined {
   const columns: AnyColumn[] = [];
-  const text = flattenSql(where, columns);
-  const segments = text
-    .replace(/[()]/g, " ")
-    .split(/\s+and\s+/i)
-    .map((s) => s.trim());
-  const used: AnyColumn[] = [];
-  for (const segment of segments) {
-    const match = /^§C(\d+)§\s*=\s*§P§$/.exec(segment);
-    if (!match) {
-      return undefined;
-    }
-    used.push(columns[Number(match[1])]);
-  }
-  return used;
+  return collectFromSql(where, columns) ? columns : undefined;
 }
 
-function flattenSql(node: unknown, columns: AnyColumn[]): string {
-  const chunks = (node as { queryChunks?: unknown[] }).queryChunks ?? [];
-  return chunks
-    .map((chunk) => {
-      const c = chunk as {
-        constructor?: { name?: string };
-        value?: unknown;
-        queryChunks?: unknown;
-      };
-      if (c?.queryChunks) {
-        return flattenSql(c, columns);
-      }
-      if (c?.constructor?.name === "StringChunk" && Array.isArray(c.value)) {
-        return c.value.join("");
-      }
-      if (typeof (c as { getSQLType?: unknown })?.getSQLType === "function") {
-        columns.push(chunk as AnyColumn);
-        return `§C${columns.length - 1}§`;
-      }
-      return "§P§";
-    })
-    .join("");
+function stringChunkText(chunk: unknown): string | undefined {
+  return is(chunk, StringChunk) ? chunk.value.join("") : undefined;
+}
+
+function collectFromSql(node: SQL, columns: AnyColumn[]): boolean {
+  // empty string chunks are only template padding
+  const chunks = node.queryChunks.filter((c) => stringChunkText(c) !== "");
+
+  // eq(column, value)
+  if (
+    chunks.length === 3 &&
+    is(chunks[0], Column) &&
+    stringChunkText(chunks[1]) === " = " &&
+    is(chunks[2], Param)
+  ) {
+    columns.push(chunks[0] as AnyColumn);
+    return true;
+  }
+
+  // and(...) wraps the joined conditions in parentheses
+  if (
+    chunks.length === 3 &&
+    stringChunkText(chunks[0]) === "(" &&
+    is(chunks[1], SQL) &&
+    stringChunkText(chunks[2]) === ")"
+  ) {
+    return collectFromSql(chunks[1], columns);
+  }
+
+  // a single nested condition, or conditions separated by " and "
+  return chunks.every(
+    (c) => stringChunkText(c) === " and " || (is(c, SQL) && collectFromSql(c, columns)),
+  );
 }
 
 /**

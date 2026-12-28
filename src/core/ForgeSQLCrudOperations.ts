@@ -97,47 +97,24 @@ export class ForgeSQLCrudOperations implements VerioningModificationForgeSQL {
    */
   async deleteById<T extends AnyMySqlTable>(id: unknown, schema: T): Promise<number> {
     const { tableName, columns } = getTableMetadata(schema);
-    const primaryKeys = this.getPrimaryKeys(schema);
-
-    if (primaryKeys.length !== 1) {
-      throw new Error("Only single primary key is supported");
-    }
-
-    const [primaryKeyName, primaryKeyColumn] = primaryKeys[0];
+    const [primaryKeyName, primaryKeyColumn] = this.getSinglePrimaryKey(schema);
     const versionMetadata = this.validateVersionField(tableName, columns);
 
-    // Build delete conditions
     const conditions: SQL<unknown>[] = [eq(primaryKeyColumn, id)];
-
-    // Add version check if needed
-    if (versionMetadata && columns) {
-      const versionField = columns[versionMetadata.fieldName];
-      if (versionField) {
-        const oldModel = await this.getOldModel({ [primaryKeyName]: id }, schema, [
-          versionMetadata.fieldName,
-          versionField,
-        ]);
-        conditions.push(
-          eq(versionField, (oldModel as Record<string, unknown>)[versionMetadata.fieldName]),
-        );
-      }
+    const versionCondition = await this.buildVersionCondition(
+      { [primaryKeyName]: id },
+      versionMetadata,
+      columns,
+      schema,
+    );
+    if (versionCondition) {
+      conditions.push(versionCondition);
     }
 
-    // Execute delete query; the versioning context verifies the version condition and
-    // throws OptimisticLockingError when the record was modified
-    let result;
-    try {
-      result = await runInVersioningContext(
-        async () => await this.forgeOperations.delete(schema).where(and(...conditions)),
-      );
-    } catch (error) {
-      if (error instanceof OptimisticLockingError) {
-        throw new Error(
-          `Optimistic locking failed: record with primary key ${id} has been modified`,
-        );
-      }
-      throw error;
-    }
+    const result = await this.runWithOptimisticLocking(
+      async () => await this.forgeOperations.delete(schema).where(and(...conditions)),
+      id,
+    );
     await saveTableIfInsideCacheContext(schema);
     return result[0].affectedRows;
   }
@@ -168,19 +145,13 @@ export class ForgeSQLCrudOperations implements VerioningModificationForgeSQL {
     schema: T,
   ): Promise<number> {
     const { tableName, columns } = getTableMetadata(schema);
-    const primaryKeys = this.getPrimaryKeys(schema);
-
-    if (primaryKeys.length !== 1) {
-      throw new Error("Only single primary key is supported");
-    }
-
-    const [primaryKeyName, primaryKeyColumn] = primaryKeys[0];
+    const [primaryKeyName, primaryKeyColumn] = this.getSinglePrimaryKey(schema);
     const versionMetadata = this.validateVersionField(tableName, columns);
 
-    // Validate primary key
     if (!(primaryKeyName in entity)) {
       throw new Error(`Primary key ${primaryKeyName} must be provided in the entity`);
     }
+    const id = entity[primaryKeyName as keyof typeof entity];
 
     // Get current version if needed
     const currentVersion = await this.getCurrentVersion(
@@ -194,39 +165,72 @@ export class ForgeSQLCrudOperations implements VerioningModificationForgeSQL {
     // Prepare update data with version
     const updateData = this.prepareUpdateData(entity, versionMetadata, columns, currentVersion);
 
-    // Build update conditions
-    const conditions: SQL<unknown>[] = [
-      eq(primaryKeyColumn, entity[primaryKeyName as keyof typeof entity]),
-    ];
-    if (versionMetadata && columns) {
-      const versionField = columns[versionMetadata.fieldName];
-      if (versionField) {
-        conditions.push(eq(versionField, currentVersion));
-      }
+    const conditions: SQL<unknown>[] = [eq(primaryKeyColumn, id)];
+    const versionField = versionMetadata ? columns?.[versionMetadata.fieldName] : undefined;
+    if (versionField) {
+      conditions.push(eq(versionField, currentVersion));
     }
 
-    // Execute update query; the versioning context verifies the id + version condition and
-    // throws OptimisticLockingError when the record was modified
-    let result;
+    const result = await this.runWithOptimisticLocking(
+      async () =>
+        await this.forgeOperations
+          .update(schema)
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Drizzle's .set() type is generic over the table's update model, which our Partial<InferInsertModel<T>> with optional version field doesn't satisfy precisely
+          .set(updateData as any)
+          .where(and(...conditions)),
+      id,
+    );
+    await saveTableIfInsideCacheContext(schema);
+    return result[0].affectedRows;
+  }
+
+  /**
+   * Returns the only primary key of the table.
+   * @throws Error if the table has no primary key or more than one
+   */
+  private getSinglePrimaryKey<T extends AnyMySqlTable>(schema: T): [string, AnyColumn] {
+    const primaryKeys = this.getPrimaryKeys(schema);
+    if (primaryKeys.length !== 1) {
+      throw new Error("Only single primary key is supported");
+    }
+    return primaryKeys[0];
+  }
+
+  /**
+   * Builds `version = <stored version>` for the record, or undefined when versioning is off.
+   */
+  private async buildVersionCondition<T extends AnyMySqlTable>(
+    where: Record<string, unknown>,
+    versionMetadata: { fieldName: string; type: string } | undefined,
+    columns: Record<string, AnyColumn>,
+    schema: T,
+  ): Promise<SQL<unknown> | undefined> {
+    const versionField = versionMetadata ? columns?.[versionMetadata.fieldName] : undefined;
+    if (!versionMetadata || !versionField) {
+      return undefined;
+    }
+    const oldModel = await this.getOldModel(where, schema, [
+      versionMetadata.fieldName,
+      versionField,
+    ]);
+    return eq(versionField, (oldModel as Record<string, unknown>)[versionMetadata.fieldName]);
+  }
+
+  /**
+   * Runs a modify operation inside a versioning context and converts
+   * {@link OptimisticLockingError} into an error that names the primary key.
+   */
+  private async runWithOptimisticLocking<R>(operation: () => Promise<R>, id: unknown): Promise<R> {
     try {
-      result = await runInVersioningContext(
-        async () =>
-          await this.forgeOperations
-            .update(schema)
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Drizzle's .set() type is generic over the table's update model, which our Partial<InferInsertModel<T>> with optional version field doesn't satisfy precisely
-            .set(updateData as any)
-            .where(and(...conditions)),
-      );
+      return await runInVersioningContext(operation);
     } catch (error) {
       if (error instanceof OptimisticLockingError) {
         throw new Error(
-          `Optimistic locking failed: record with primary key ${entity[primaryKeyName as keyof typeof entity]} has been modified`,
+          `Optimistic locking failed: record with primary key ${id} has been modified`,
         );
       }
       throw error;
     }
-    await saveTableIfInsideCacheContext(schema);
-    return result[0].affectedRows;
   }
 
   /**
