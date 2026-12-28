@@ -490,13 +490,15 @@ function transformVersioningArgs(
   return transformer ? transformer(info, args) : args;
 }
 
+/** What a wrapped builder needs to know: the table, the kind of statement and whether where() was validated */
+interface VersioningBuilderState {
+  info: TableVersionInfo;
+  kind: VersioningKind;
+  validated: boolean;
+}
+
 /** execute(): validates the where() (update/delete) and fails when no row was affected */
-function createVersionedExecute(
-  target: any,
-  info: TableVersionInfo,
-  kind: VersioningKind,
-  validated: boolean,
-) {
+function createVersionedExecute(target: any, { info, kind, validated }: VersioningBuilderState) {
   return async (...args: any[]) => {
     if (kind === "insert") {
       return target.execute(...args);
@@ -521,10 +523,9 @@ function createVersionedMethod(
   target: any,
   method: (...args: any[]) => any,
   prop: string | symbol,
-  info: TableVersionInfo,
-  kind: VersioningKind,
-  validated: boolean,
+  state: VersioningBuilderState,
 ) {
+  const { info, kind } = state;
   const isWhere = prop === "where" && kind !== "insert";
   return (...args: any[]) => {
     if (isWhere) {
@@ -532,7 +533,7 @@ function createVersionedMethod(
     }
     const result = method.apply(target, transformVersioningArgs(info, kind, prop, args));
     return isBuilder(result)
-      ? wrapVersioningBuilder(result, info, kind, validated || isWhere)
+      ? wrapVersioningBuilder(result, { ...state, validated: state.validated || isWhere })
       : result;
   };
 }
@@ -541,28 +542,18 @@ function resolveVersionedMember(
   target: any,
   prop: string | symbol,
   receiver: any,
-  info: TableVersionInfo,
-  kind: VersioningKind,
-  validated: boolean,
+  state: VersioningBuilderState,
 ) {
   if (prop === "execute") {
-    return createVersionedExecute(target, info, kind, validated);
+    return createVersionedExecute(target, state);
   }
   const value = Reflect.get(target, prop, receiver);
-  return typeof value === "function"
-    ? createVersionedMethod(target, value, prop, info, kind, validated)
-    : value;
+  return typeof value === "function" ? createVersionedMethod(target, value, prop, state) : value;
 }
 
-function wrapVersioningBuilder(
-  rawBuilder: any,
-  info: TableVersionInfo,
-  kind: VersioningKind,
-  validated: boolean = false,
-): any {
+function wrapVersioningBuilder(rawBuilder: any, state: VersioningBuilderState): any {
   return new Proxy(rawBuilder, {
-    get: (target, prop, receiver) =>
-      resolveVersionedMember(target, prop, receiver, info, kind, validated),
+    get: (target, prop, receiver) => resolveVersionedMember(target, prop, receiver, state),
   });
 }
 
@@ -580,7 +571,7 @@ function applyVersioningIfNeeded<TTable extends MySqlTable>(
     return builder;
   }
   const info = resolveTableVersionInfo(table, options);
-  return info ? wrapVersioningBuilder(builder, info, kind) : builder;
+  return info ? wrapVersioningBuilder(builder, { info, kind, validated: false }) : builder;
 }
 
 /**
