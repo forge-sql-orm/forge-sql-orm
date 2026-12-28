@@ -34,19 +34,17 @@ import {
 import { clearCache, getFromCache, setCacheResult } from "../../../utils/cacheUtils";
 import {
   assertVersionedWhere,
+  cacheApplicationContext,
+  evictLocalCacheQuery,
+  getQueryLocalCacheQuery,
   initialVersionValue,
   nextVersionValue,
   OptimisticLockingError,
   resolveTableVersionInfo,
-  TableVersionInfo,
-  versioningApplicationContext,
-} from "../../../utils";
-import {
-  cacheApplicationContext,
-  evictLocalCacheQuery,
-  getQueryLocalCacheQuery,
   saveQueryLocalCacheQuery,
   saveTableIfInsideCacheContext,
+  TableVersionInfo,
+  versioningApplicationContext,
 } from "../../../utils";
 import { isSQLWrapper, SQLWrapper } from "drizzle-orm/sql/sql";
 import type { MySqlQueryResultKind } from "drizzle-orm/mysql-core/session";
@@ -514,6 +512,48 @@ function createVersionedExecute(
   };
 }
 
+function isBuilder(value: any): boolean {
+  return typeof value === "object" && value !== null && "execute" in value;
+}
+
+/** Wraps a builder method: validates where(), transforms arguments, re-wraps the returned builder */
+function createVersionedMethod(
+  target: any,
+  method: (...args: any[]) => any,
+  prop: string | symbol,
+  info: TableVersionInfo,
+  kind: VersioningKind,
+  validated: boolean,
+) {
+  const isWhere = prop === "where" && kind !== "insert";
+  return (...args: any[]) => {
+    if (isWhere) {
+      assertVersionedWhere(args[0], info);
+    }
+    const result = method.apply(target, transformVersioningArgs(info, kind, prop, args));
+    return isBuilder(result)
+      ? wrapVersioningBuilder(result, info, kind, validated || isWhere)
+      : result;
+  };
+}
+
+function resolveVersionedMember(
+  target: any,
+  prop: string | symbol,
+  receiver: any,
+  info: TableVersionInfo,
+  kind: VersioningKind,
+  validated: boolean,
+) {
+  if (prop === "execute") {
+    return createVersionedExecute(target, info, kind, validated);
+  }
+  const value = Reflect.get(target, prop, receiver);
+  return typeof value === "function"
+    ? createVersionedMethod(target, value, prop, info, kind, validated)
+    : value;
+}
+
 function wrapVersioningBuilder(
   rawBuilder: any,
   info: TableVersionInfo,
@@ -521,24 +561,8 @@ function wrapVersioningBuilder(
   validated: boolean = false,
 ): any {
   return new Proxy(rawBuilder, {
-    get(target, prop, receiver) {
-      if (prop === "execute") {
-        return createVersionedExecute(target, info, kind, validated);
-      }
-      const value = Reflect.get(target, prop, receiver);
-      if (typeof value !== "function") {
-        return value;
-      }
-      return (...args: any[]) => {
-        const isWhere = prop === "where" && kind !== "insert";
-        if (isWhere) {
-          assertVersionedWhere(args[0], info);
-        }
-        const result = value.apply(target, transformVersioningArgs(info, kind, prop, args));
-        const isBuilder = typeof result === "object" && result !== null && "execute" in result;
-        return isBuilder ? wrapVersioningBuilder(result, info, kind, validated || isWhere) : result;
-      };
-    },
+    get: (target, prop, receiver) =>
+      resolveVersionedMember(target, prop, receiver, info, kind, validated),
   });
 }
 

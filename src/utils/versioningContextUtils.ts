@@ -65,8 +65,8 @@ export interface TableVersionInfo {
   primaryKeyColumn?: AnyColumn;
 }
 
-const SUPPORTED_VERSION_TYPES = ["datetime", "timestamp", "int", "number", "decimal"];
-const DATE_VERSION_TYPES = ["datetime", "timestamp"];
+const SUPPORTED_VERSION_TYPES = new Set(["datetime", "timestamp", "int", "number", "decimal"]);
+const DATE_VERSION_TYPES = new Set(["datetime", "timestamp"]);
 
 /**
  * Resolves version metadata for a table if versioning must be applied.
@@ -88,11 +88,11 @@ export function resolveTableVersionInfo(
 
   const columns = getTableColumns(table) as Record<string, AnyColumn>;
   const found = findVersionColumn(columns, versionMetadata.fieldName);
-  if (!found || !found.column.notNull) {
+  if (!found?.column.notNull) {
     return undefined;
   }
   const sqlType = found.column.getSQLType();
-  if (!SUPPORTED_VERSION_TYPES.includes(sqlType)) {
+  if (!SUPPORTED_VERSION_TYPES.has(sqlType)) {
     return undefined;
   }
 
@@ -103,7 +103,7 @@ export function resolveTableVersionInfo(
     tableName,
     versionKey: found.key,
     versionColumn: found.column,
-    isDateVersion: DATE_VERSION_TYPES.includes(sqlType),
+    isDateVersion: DATE_VERSION_TYPES.has(sqlType),
     primaryKeyName,
     primaryKeyColumn,
   };
