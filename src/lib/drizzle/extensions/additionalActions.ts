@@ -612,22 +612,34 @@ function createVersionedExecute(
   { info, kind, prepared }: VersioningBuilderState,
 ) {
   return async (...args: unknown[]) => {
-    const execute = target.execute;
-    if (!execute) {
-      throw new Error(`Versioning context: ${info.tableName} builder cannot be executed`);
-    }
+    const execute = getExecute(target, info);
     if (kind === "insert") {
-      return execute.apply(target, args);
+      return execute(...args);
     }
     if (!prepared) {
       assertVersionedWhere(target.config?.where, info);
     }
-    const result = (await execute.apply(target, args)) as { affectedRows?: number }[] | undefined;
-    if (result?.[0]?.affectedRows === 0) {
-      throw new OptimisticLockingError(info.tableName);
-    }
+    const result = await execute(...args);
+    assertRowAffected(result, info);
     return result;
   };
+}
+
+/** The builder's own execute(), bound to the builder */
+function getExecute(target: DynamicBuilder, info: TableVersionInfo) {
+  const execute = target.execute;
+  if (!execute) {
+    throw new Error(`Versioning context: ${info.tableName} builder cannot be executed`);
+  }
+  return (...args: unknown[]) => execute.apply(target, args);
+}
+
+/** update/delete that touched no row means the record was changed (or removed) concurrently */
+function assertRowAffected(result: unknown, info: TableVersionInfo): void {
+  const header = (result as { affectedRows?: number }[] | undefined)?.[0];
+  if (header?.affectedRows === 0) {
+    throw new OptimisticLockingError(info.tableName);
+  }
 }
 
 /**
