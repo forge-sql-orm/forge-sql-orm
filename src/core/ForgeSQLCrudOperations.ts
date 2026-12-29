@@ -59,14 +59,15 @@ export class ForgeSQLCrudOperations implements VerioningModificationForgeSQL {
     const { tableName, columns } = getTableMetadata(schema);
     const versionMetadata = this.validateVersionField(tableName, columns);
 
-    // On duplicate key the columns supplied by every row of the batch take the incoming value; a column that
-    // some row omits would get its default there, so it keeps the stored value. The version field is left
-    // out: the versioning context advances it (see executeWithVersioningContext).
+    // On duplicate key the columns supplied by every row of the batch take the incoming value. A column that
+    // some row omits (or sets to undefined, which Drizzle inserts as DEFAULT) would get its default there,
+    // so it keeps the stored value. The version field is left out: the versioning context advances it
+    // (see executeWithVersioningContext).
     const duplicateUpdateKeys = Object.keys(models[0]).filter(
       (key) =>
         key in columns &&
         key !== versionMetadata?.fieldName &&
-        models.every((model) => key in model),
+        models.every((model) => (model as Record<string, unknown>)[key] !== undefined),
     );
 
     const result = await runInVersioningContext(async () => {
@@ -424,8 +425,10 @@ export class ForgeSQLCrudOperations implements VerioningModificationForgeSQL {
     const versionField = columns[versionMetadata.fieldName];
     if (!versionField) return undefined;
 
-    if (versionMetadata.fieldName in entity) {
-      return entity[versionMetadata.fieldName as keyof typeof entity];
+    // an explicit undefined / null means "not supplied": read the stored version instead
+    const suppliedVersion = entity[versionMetadata.fieldName as keyof typeof entity];
+    if (suppliedVersion !== undefined && suppliedVersion !== null) {
+      return suppliedVersion;
     }
 
     const oldModel = await this.getOldModel(

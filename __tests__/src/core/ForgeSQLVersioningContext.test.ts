@@ -26,7 +26,7 @@ vi.mock("@forge/sql", () => ({
 }));
 
 import { sql } from "@forge/sql";
-import { and, eq, inArray, or } from "drizzle-orm";
+import { and, eq, inArray, or, sql as drizzleSql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql-proxy";
 import ForgeSQLORM, {
   ForgeSqlOperation,
@@ -466,6 +466,35 @@ describe("Versioning context (Drizzle-style optimistic locking)", () => {
       );
     });
 
+    it("insert with updateIfExists treats an undefined value as omitted", async () => {
+      await forgeSQL
+        .modifyWithVersioning()
+        .insert(testEntityVersion, [{ id: 1, name: undefined }] as any, true);
+      expect(lastQuery().query).not.toContain("`name` = values");
+      expect(lastQuery().query).toContain("`id` = values(`id`)");
+    });
+
+    it("updateById reads the stored version when the supplied version is undefined or null", async () => {
+      for (const supplied of [undefined, null]) {
+        vi.mocked(sql.prepare).mockClear();
+        vi.mocked(sql.prepare).mockImplementationOnce(
+          () =>
+            ({
+              query: "MOCK_QUERY",
+              params: [],
+              bindParams: vi.fn().mockReturnThis(),
+              execute: vi.fn().mockResolvedValue({ rows: [{ id: 1, version: 5 }] }),
+            }) as any,
+        );
+        await forgeSQL
+          .modifyWithVersioning()
+          .updateById({ id: 1, name: "x", version: supplied } as any, testEntityVersion);
+        // 1st call: select of the stored version, 2nd call: the versioned update
+        expect(vi.mocked(sql.prepare)).toHaveBeenCalledTimes(2);
+        expect(lastQuery().params).toEqual([1, "x", 1, 5]);
+      }
+    });
+
     it("the versioning context does not leak after modifyWithVersioning() calls", async () => {
       await forgeSQL.modifyWithVersioning().insert(testEntityVersion, [{ id: 1, name: "Test" }]);
       expect(versioningApplicationContext.getStore()).toBeUndefined();
@@ -761,6 +790,58 @@ describe("Versioning context (Drizzle-style optimistic locking)", () => {
       const { query, params } = lastQuery();
       expect(query).toContain("`version` = `test_entity_version`.`version` + 1");
       expect(params).toContain("9007199254740993");
+    });
+
+    it("builders that cannot be executed yet are not thenable", async () => {
+      const db = patchDbWithSelectAliased(drizzle(forgeDriver), { additionalMetadata }) as any;
+      // returning such a builder from an async function must not try to execute it
+      for (const make of [
+        () => db.insert(testEntityVersion),
+        () => db.update(testEntityVersion),
+        () => forgeSQL.insert(testEntityVersion),
+        () => forgeSQL.update(testEntityVersion),
+      ]) {
+        const builder = await (async () => make())();
+        expect(builder).toBeDefined();
+        expect((builder as any).then).toBeUndefined();
+      }
+    });
+
+    it("forwards the arguments of execute() (placeholders)", async () => {
+      const db = patchDbWithSelectAliased(drizzle(forgeDriver), { additionalMetadata }) as any;
+      await db
+        .update(testEntityVersion)
+        .set({ name: drizzleSql.placeholder("name") })
+        .where(eq(testEntityVersion.id, 1))
+        .execute({ name: "New" });
+      expect(lastQuery().params).toEqual(["New", 1]);
+
+      await versioningApplicationContext.run({ enabled: true }, async () => {
+        const prepared = db
+          .update(testEntityVersion)
+          .set({ name: drizzleSql.placeholder("name") })
+          .where(and(eq(testEntityVersion.id, 1), eq(testEntityVersion.version, 5)))
+          .prepare();
+        await prepared.execute({ name: "Prepared" });
+      });
+      expect(lastQuery().params).toEqual(["Prepared", 1, 5]);
+    });
+
+    it("keeps versioning for fluent builder methods such as ignore()", async () => {
+      await forgeSQL.executeWithVersioningContext(async () => {
+        await (forgeSQL.insert(testEntityVersion) as any).ignore().values({ id: 1, name: "T" });
+      });
+      const { query, params } = lastQuery();
+      expect(query).toContain("insert ignore into");
+      expect(params).toEqual([1, "T", 1]); // the version is initialized
+
+      await forgeSQL.executeWithVersioningContext(async () => {
+        await (forgeSQL.insert(testEntityVersion) as any)
+          .ignore()
+          .values({ id: 1, name: "T" })
+          .onDuplicateKeyUpdate({ set: { name: "T" } });
+      });
+      expect(lastQuery().query).toContain("`version` = `test_entity_version`.`version` + 1");
     });
 
     it("rejects insert().select() for versioned tables", async () => {

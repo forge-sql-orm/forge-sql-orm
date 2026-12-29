@@ -397,7 +397,7 @@ interface FunctionCallConfig {
 function handleFunctionCall(config: FunctionCallConfig): any {
   const { value, target, args, table, options, isCached } = config;
   const result = value.apply(target, args);
-  if (typeof result === "object" && result !== null && "execute" in result) {
+  if (typeof result === "object" && result !== null && ("execute" in result || result === target)) {
     return wrapCacheEvictBuilder(result as QueryBuilder, table, options, isCached);
   }
   return result;
@@ -405,11 +405,9 @@ function handleFunctionCall(config: FunctionCallConfig): any {
 
 const CACHED_PROMISE_PROPS = new Set<string | symbol>(["then", "execute", "catch", "finally"]);
 
-/** Only `then` is always available; the other methods need an executable builder */
+/** These methods exist only on a builder that can be executed (an insert has no execute before values()) */
 function isCachedPromiseProp(target: any, prop: string | symbol): boolean {
-  return (
-    CACHED_PROMISE_PROPS.has(prop) && (prop === "then" || typeof target.execute === "function")
-  );
+  return CACHED_PROMISE_PROPS.has(prop) && typeof target.execute === "function";
 }
 
 /** Executes the builder and applies the cache handling to the result or to the failure */
@@ -419,8 +417,8 @@ function createCachedRun(
   options: ForgeSqlOrmOptions,
   isCached: boolean,
 ) {
-  return (onfulfilled?: any, onrejected?: any) =>
-    target.execute().then(
+  return (executeArgs: unknown[], onfulfilled?: any, onrejected?: any) =>
+    target.execute(...executeArgs).then(
       (rows: unknown[]) => handleSuccessfulExecution(rows, onfulfilled, table, options, isCached),
       (error: unknown) => handleFailedExecution(error, onrejected, table, options, isCached),
     );
@@ -443,15 +441,16 @@ function createCachedPromiseMethod(
   }
   const run = createCachedRun(target, table, options, isCached);
   if (prop === "then") {
-    return run;
+    return (onfulfilled?: any, onrejected?: any) => run([], onfulfilled, onrejected);
   }
   if (prop === "execute") {
-    return () => run();
+    // forward the arguments, e.g. values of sql.placeholder()
+    return (...executeArgs: unknown[]) => run(executeArgs);
   }
   if (prop === "catch") {
-    return (onrejected?: any) => run().catch(onrejected);
+    return (onrejected?: any) => run([]).catch(onrejected);
   }
-  return (onfinally?: any) => run().finally(onfinally);
+  return (onfinally?: any) => run([]).finally(onfinally);
 }
 
 /**
@@ -653,6 +652,7 @@ function createVersionedMethod(
   method: (...args: any[]) => any,
   prop: string | symbol,
   state: VersioningBuilderState,
+  self: any,
 ) {
   const isPrepare = prop === "prepare" && state.kind !== "insert";
   return (...args: any[]) => {
@@ -661,6 +661,10 @@ function createVersionedMethod(
       target,
       transformVersioningArgs(state.info, state.kind, prop, args),
     );
+    if (result === target) {
+      // fluent method that returns the builder itself (e.g. insert().ignore()): keep the same proxy
+      return self;
+    }
     if (!isBuilder(result)) {
       return result;
     }
@@ -682,7 +686,9 @@ function resolveVersionedMember(
     return promiseMethod;
   }
   const value = Reflect.get(target, prop, receiver);
-  return typeof value === "function" ? createVersionedMethod(target, value, prop, state) : value;
+  return typeof value === "function"
+    ? createVersionedMethod(target, value, prop, state, receiver)
+    : value;
 }
 
 function wrapVersioningBuilder(rawBuilder: any, state: VersioningBuilderState): any {
