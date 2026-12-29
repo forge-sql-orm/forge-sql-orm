@@ -544,10 +544,14 @@ type RowArg = Record<string, unknown>;
 type ArgsTransformer = (info: TableVersionInfo, args: unknown[]) => unknown[];
 
 /** update().set(): bump the version unless it is given explicitly (e.g. computed by updateById) */
-const transformUpdateSet: ArgsTransformer = (info, args) =>
-  (args[0] as RowArg | undefined)?.[info.versionKey] === undefined
-    ? [{ ...(args[0] as RowArg), [info.versionKey]: nextVersionValue(info) }]
-    : args;
+const transformUpdateSet: ArgsTransformer = (info, args) => {
+  const row: RowArg = { ...(args[0] as RowArg) };
+  if (row[info.versionKey] !== undefined) {
+    return args;
+  }
+  row[info.versionKey] = nextVersionValue(info);
+  return [row];
+};
 
 /** insert().values(): initialize the version of every inserted row */
 const transformInsertValues: ArgsTransformer = (info, args) => {
