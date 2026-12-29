@@ -9,6 +9,7 @@ import {
   getTableName,
   is,
   Param,
+  Placeholder,
   SQL,
   sql,
   StringChunk,
@@ -168,7 +169,7 @@ function isEqualityChunks(chunks: SqlChunks): boolean {
     chunks.length === 3 &&
     is(chunks[0], Column) &&
     stringChunkText(chunks[1]) === " = " &&
-    is(chunks[2], Param)
+    (is(chunks[2], Param) || is(chunks[2], Placeholder))
   );
 }
 

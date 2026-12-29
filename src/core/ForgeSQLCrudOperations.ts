@@ -70,6 +70,8 @@ export class ForgeSQLCrudOperations implements VerioningModificationForgeSQL {
         models.every((model) => (model as Record<string, unknown>)[key] !== undefined),
     );
 
+    // Drizzle rejects an empty SET; assigning a column to itself keeps every stored value
+    const noopKey = Object.keys(columns)[0];
     const result = await runInVersioningContext(async () => {
       const queryBuilder = this.forgeOperations
         .insert(schema)
@@ -79,10 +81,12 @@ export class ForgeSQLCrudOperations implements VerioningModificationForgeSQL {
       return updateIfExists
         ? await queryBuilder.onDuplicateKeyUpdate({
             set: Object.fromEntries(
-              duplicateUpdateKeys.map((key) => [
-                key,
-                sql`values(${sql.identifier(columns[key].name)})`,
-              ]),
+              duplicateUpdateKeys.length > 0
+                ? duplicateUpdateKeys.map((key) => [
+                    key,
+                    sql`values(${sql.identifier(columns[key].name)})`,
+                  ])
+                : [[noopKey, sql`${sql.identifier(columns[noopKey].name)}`]],
             ) as MySqlUpdateSetSource<T>,
           })
         : await queryBuilder;

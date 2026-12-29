@@ -405,9 +405,15 @@ function handleFunctionCall(config: FunctionCallConfig): any {
 
 const CACHED_PROMISE_PROPS = new Set<string | symbol>(["then", "execute", "catch", "finally"]);
 
-/** These methods exist only on a builder that can be executed (an insert has no execute before values()) */
+/**
+ * `execute` exists only on a builder that can be executed (an insert has no execute before values()).
+ * then/catch/finally only on a query promise: a prepared query has execute() but must not run when awaited.
+ */
 function isCachedPromiseProp(target: any, prop: string | symbol): boolean {
-  return CACHED_PROMISE_PROPS.has(prop) && typeof target.execute === "function";
+  if (!CACHED_PROMISE_PROPS.has(prop) || typeof target.execute !== "function") {
+    return false;
+  }
+  return prop === "execute" || typeof target.then === "function";
 }
 
 /** Executes the builder and applies the cache handling to the result or to the failure */
@@ -540,7 +546,7 @@ const transformInsertValues: ArgsTransformer = (info, args) => {
 const transformInsertDuplicate: ArgsTransformer = (info, args) => {
   const set = args[0]?.set ?? {};
   return [
-    info.versionKey in set
+    set[info.versionKey] !== undefined
       ? args[0]
       : { ...args[0], set: { ...set, [info.versionKey]: nextVersionValue(info) } },
   ];
@@ -609,7 +615,7 @@ function createVersionedPromiseMethod(
   state: VersioningBuilderState,
   prop: string | symbol,
 ) {
-  if (state.prepared || typeof target.execute !== "function") {
+  if (state.prepared || typeof target.execute !== "function" || typeof target.then !== "function") {
     return undefined;
   }
   const run = () => createVersionedExecute(target, state)();
@@ -677,6 +683,7 @@ function resolveVersionedMember(
   prop: string | symbol,
   receiver: any,
   state: VersioningBuilderState,
+  self: any,
 ) {
   if (prop === "execute") {
     return createVersionedExecute(target, state);
@@ -687,14 +694,16 @@ function resolveVersionedMember(
   }
   const value = Reflect.get(target, prop, receiver);
   return typeof value === "function"
-    ? createVersionedMethod(target, value, prop, state, receiver)
+    ? createVersionedMethod(target, value, prop, state, self)
     : value;
 }
 
 function wrapVersioningBuilder(rawBuilder: any, state: VersioningBuilderState): any {
-  return new Proxy(rawBuilder, {
-    get: (target, prop, receiver) => resolveVersionedMember(target, prop, receiver, state),
+  // fluent methods return this proxy itself, not the receiver (which may be an outer cache proxy)
+  const proxy: any = new Proxy(rawBuilder, {
+    get: (target, prop, receiver) => resolveVersionedMember(target, prop, receiver, state, proxy),
   });
+  return proxy;
 }
 
 /**
@@ -705,7 +714,7 @@ function wrapVersioningBuilder(rawBuilder: any, state: VersioningBuilderState): 
  * The original Drizzle `insert` / `update` / `delete` of a database, before they are replaced by the
  * versioning-aware ones. The cache-aware builders start from these to avoid wrapping a builder twice.
  */
-type RawModifyBuilders = Pick<MySqlRemoteDatabase<any>, "insert" | "update" | "delete">;
+type RawModifyBuilders = Pick<MySqlRemoteDatabase<any>, "insert" | "update" | "delete" | "with">;
 
 const rawModifyBuilders = new WeakMap<object, RawModifyBuilders>();
 
@@ -1299,7 +1308,12 @@ function setupCacheAwareModifyMethods(
   // remember the original builders once, even if the same db is patched several times
   let raw = rawModifyBuilders.get(db);
   if (!raw) {
-    raw = { insert: db.insert.bind(db), update: db.update.bind(db), delete: db.delete.bind(db) };
+    raw = {
+      insert: db.insert.bind(db),
+      update: db.update.bind(db),
+      delete: db.delete.bind(db),
+      with: db.with.bind(db),
+    };
     rawModifyBuilders.set(db, raw);
   }
   const rawBuilders = raw;
@@ -1331,6 +1345,21 @@ function setupCacheAwareModifyMethods(
       updateAndEvictCacheBuilder(rawBuilders, table, newOptions, false),
     delete: <TTable extends MySqlTable>(table: TTable) =>
       deleteAndEvictCacheBuilder(rawBuilders, table, newOptions, false),
+    // db.with(cte).update/delete build their own builders, so they need the same treatment
+    with: (...queries: any[]) => {
+      const withBuilders = (rawBuilders.with as (...args: any[]) => any)(...queries);
+      const raw = {
+        update: (table: MySqlTable) => withBuilders.update(table),
+        delete: (table: MySqlTable) => withBuilders.delete(table),
+      } as unknown as RawModifyBuilders;
+      return {
+        ...withBuilders,
+        update: <TTable extends MySqlTable>(table: TTable) =>
+          updateAndEvictCacheBuilder(raw, table, newOptions, false),
+        delete: <TTable extends MySqlTable>(table: TTable) =>
+          deleteAndEvictCacheBuilder(raw, table, newOptions, false),
+      };
+    },
   });
 }
 

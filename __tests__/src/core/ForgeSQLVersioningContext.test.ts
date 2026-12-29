@@ -474,6 +474,13 @@ describe("Versioning context (Drizzle-style optimistic locking)", () => {
       expect(lastQuery().query).toContain("`id` = values(`id`)");
     });
 
+    it("insert with updateIfExists keeps a valid SET when every value is undefined", async () => {
+      await forgeSQL
+        .modifyWithVersioning()
+        .insert(testEntity, [{ id: undefined, name: undefined }] as any, true);
+      expect(lastQuery().query).toContain("on duplicate key update");
+    });
+
     it("updateById reads the stored version when the supplied version is undefined or null", async () => {
       for (const supplied of [undefined, null]) {
         vi.mocked(sql.prepare).mockClear();
@@ -805,6 +812,64 @@ describe("Versioning context (Drizzle-style optimistic locking)", () => {
         expect(builder).toBeDefined();
         expect((builder as any).then).toBeUndefined();
       }
+    });
+
+    it("a prepared query is not thenable and does not run when returned from an async function", async () => {
+      const db = patchDbWithSelectAliased(drizzle(forgeDriver), { additionalMetadata }) as any;
+      for (const inContext of [false, true]) {
+        vi.mocked(sql.prepare).mockClear();
+        const make = () =>
+          db
+            .delete(testEntityVersion)
+            .where(and(eq(testEntityVersion.id, 1), eq(testEntityVersion.version, 5)))
+            .prepare();
+        const prepared = await (inContext
+          ? forgeSQL.executeWithVersioningContextAndReturnValue(async () => make())
+          : (async () => make())());
+        expect(prepared.then).toBeUndefined();
+        expect(vi.mocked(sql.prepare)).not.toHaveBeenCalled();
+      }
+    });
+
+    it("upsert with an undefined version still bumps the version", async () => {
+      await forgeSQL.executeWithVersioningContext(async () => {
+        await forgeSQL
+          .insert(testEntityVersion)
+          .values({ id: 1, name: "T" })
+          .onDuplicateKeyUpdate({ set: { name: "New", version: undefined } as any });
+      });
+      expect(lastQuery().query).toContain("`version` = `test_entity_version`.`version` + 1");
+    });
+
+    it("accepts sql.placeholder() in the id and version conditions", async () => {
+      await forgeSQL.executeWithVersioningContext(async () => {
+        await forgeSQL
+          .update(testEntityVersion)
+          .set({ name: "New" })
+          .where(
+            and(
+              eq(testEntityVersion.id, drizzleSql.placeholder("id")),
+              eq(testEntityVersion.version, drizzleSql.placeholder("version")),
+            ),
+          )
+          .execute({ id: 1, version: 5 });
+      });
+      expect(lastQuery().params).toEqual(["New", 1, 5]);
+    });
+
+    it("db.with(...).update/delete are versioned too", async () => {
+      const db = patchDbWithSelectAliased(drizzle(forgeDriver), { additionalMetadata }) as any;
+      await forgeSQL.executeWithVersioningContext(async () => {
+        expect(() =>
+          db.with().delete(testEntityVersion).where(eq(testEntityVersion.id, 1)),
+        ).toThrow(/Versioning context: where\(\)/);
+        await db
+          .with()
+          .update(testEntityVersion)
+          .set({ name: "New" })
+          .where(and(eq(testEntityVersion.id, 1), eq(testEntityVersion.version, 5)));
+      });
+      expect(lastQuery().query).toContain("`version` = `test_entity_version`.`version` + 1");
     });
 
     it("forwards the arguments of execute() (placeholders)", async () => {
