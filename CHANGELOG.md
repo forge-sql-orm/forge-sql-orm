@@ -16,7 +16,7 @@ preserved verbatim. The project follows [Semantic Versioning](https://semver.org
 ✨ Features
 
 - Optimistic locking in native Drizzle style.
-- Direct Drizzle `db.insert/update/delete` clear the cache like `*AndEvictCache` when a cache is configured; without a cache nothing changes.
+- Direct Drizzle `db.insert/update/delete` now work like `*WithCacheContext`.
 
 🔧 Changes
 

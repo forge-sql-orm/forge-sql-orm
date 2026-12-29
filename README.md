@@ -594,7 +594,7 @@ This approach gives you direct access to all Drizzle ORM features while still us
 
 ## Direct Drizzle Usage with Custom Driver
 
-If you prefer to use Drizzle ORM directly without most of the additional features of Forge-SQL-ORM, you can use the custom driver. Optimistic locking is opt-in here too: pass `additionalMetadata` to `patchDbWithSelectAliased` and run `db.insert/update/delete` (or the patched `*WithCacheContext` builders) inside `runInVersioningContext` (see [Optimistic Locking](#optimistic-locking)). If a cache is configured (see [**forge-sql-orm-extra**](forge-sql-orm-extra/README.md)), the patched `db.insert/update/delete` also clear the cache of the table, like `*AndEvictCache`. Without a cache they work as plain Drizzle:
+If you prefer to use Drizzle ORM directly without most of the additional features of Forge-SQL-ORM, you can use the custom driver. Optimistic locking is opt-in here too: pass `additionalMetadata` to `patchDbWithSelectAliased` and run `db.insert/update/delete` (or the patched `*WithCacheContext` builders) inside `runInVersioningContext` (see [Optimistic Locking](#optimistic-locking)). The patched `db.insert/update/delete` behave like `*WithCacheContext` (see [**forge-sql-orm-extra**](forge-sql-orm-extra/README.md) for caching):
 
 ```typescript
 import { drizzle } from "drizzle-orm/mysql-proxy";

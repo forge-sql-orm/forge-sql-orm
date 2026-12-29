@@ -656,7 +656,7 @@ describe("Versioning context (Drizzle-style optimistic locking)", () => {
         ).rejects.toThrow("Optimistic locking failed");
       });
 
-      it("clear the cache like the *AndEvictCache builders", async () => {
+      it("take part in the cache context like the *WithCacheContext builders", async () => {
         const clearTablesCache = vi.fn().mockResolvedValue(undefined);
         const db = patchDbWithSelectAliased(drizzle(forgeDriver), {
           additionalMetadata,
@@ -667,29 +667,16 @@ describe("Versioning context (Drizzle-style optimistic locking)", () => {
             clearExpiredCache: vi.fn().mockResolvedValue(undefined),
           },
         }) as any;
+        // outside of a cache context nothing is cleared (use *AndEvictCache for that)
         await db.update(testEntityVersion).set({ name: "New" }).where(eq(testEntityVersion.id, 1));
-        expect(clearTablesCache).toHaveBeenCalledTimes(1);
+        expect(clearTablesCache).not.toHaveBeenCalled();
 
-        // inside a cache context the table is tracked and cleared at the end of the context
-        clearTablesCache.mockClear();
+        // inside a cache context the table is tracked for clearing at the end of the context
         const context = { tables: new Set<string>() } as any;
         await cacheApplicationContext.run(context, async () => {
           await db.delete(testEntityVersion).where(eq(testEntityVersion.id, 1));
         });
-        expect(clearTablesCache).not.toHaveBeenCalled();
         expect(context.tables.has("test_entity_version")).toBe(true);
-      });
-
-      it("have no cache effects when no cache is configured", async () => {
-        const db = patch();
-        const context = { tables: new Set<string>() } as any;
-        await cacheApplicationContext.run(context, async () => {
-          await db
-            .update(testEntityVersion)
-            .set({ name: "New" })
-            .where(eq(testEntityVersion.id, 1));
-        });
-        expect(context.tables.size).toBe(0);
       });
 
       it("are not changed outside of a versioning context", async () => {
@@ -751,7 +738,10 @@ describe("Versioning context (Drizzle-style optimistic locking)", () => {
         },
       }) as any;
       const update = () =>
-        db.update(testEntityVersion).set({ name: "x" }).where(eq(testEntityVersion.id, 1));
+        db
+          .updateAndEvictCache(testEntityVersion)
+          .set({ name: "x" })
+          .where(eq(testEntityVersion.id, 1));
       await update().execute();
       await update().catch(() => undefined);
       await update().finally(() => undefined);

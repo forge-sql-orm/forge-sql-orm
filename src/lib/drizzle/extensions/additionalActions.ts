@@ -1315,23 +1315,16 @@ function setupCacheAwareModifyMethods(
   db.deleteAndEvictCache = <TTable extends MySqlTable>(table: TTable) =>
     deleteAndEvictCacheBuilder(rawBuilders, table, newOptions, true);
 
-  // Plain Drizzle builders are versioned inside a versioning context. With a configured cache they also
-  // behave like the *AndEvictCache ones (the local and the global cache of the table are cleared after a
-  // write); without a cache they behave exactly like the original Drizzle builders.
-  const hasCache = newOptions.cacheImplementation !== undefined;
+  // Plain Drizzle builders behave like the *WithCacheContext ones: versioned inside a versioning context,
+  // local cache eviction and cache-context tracking (the global cache of the table is cleared at the end
+  // of the cache context). Outside of these contexts they behave like the original Drizzle builders.
   Object.assign(db, {
     insert: <TTable extends MySqlTable>(table: TTable) =>
-      hasCache
-        ? insertAndEvictCacheBuilder(rawBuilders, table, newOptions, true)
-        : applyVersioningIfNeeded(rawBuilders.insert(table), table, newOptions, "insert"),
+      insertAndEvictCacheBuilder(rawBuilders, table, newOptions, false),
     update: <TTable extends MySqlTable>(table: TTable) =>
-      hasCache
-        ? updateAndEvictCacheBuilder(rawBuilders, table, newOptions, true)
-        : applyVersioningIfNeeded(rawBuilders.update(table), table, newOptions, "update"),
+      updateAndEvictCacheBuilder(rawBuilders, table, newOptions, false),
     delete: <TTable extends MySqlTable>(table: TTable) =>
-      hasCache
-        ? deleteAndEvictCacheBuilder(rawBuilders, table, newOptions, true)
-        : applyVersioningIfNeeded(rawBuilders.delete(table), table, newOptions, "delete"),
+      deleteAndEvictCacheBuilder(rawBuilders, table, newOptions, false),
   });
 }
 
