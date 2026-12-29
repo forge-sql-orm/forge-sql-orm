@@ -354,11 +354,11 @@ async function handleSuccessfulExecution(
  */
 async function handleFailedExecution(
   error: unknown,
-  onrejected: any,
+  onrejected: ((reason: unknown) => unknown) | null | undefined,
   table: MySqlTable,
   options: ForgeSqlOrmOptions,
   isCached: boolean,
-): Promise<any> {
+): Promise<unknown> {
   if (error instanceof OptimisticLockingError) {
     await evictLocalCacheQuery(table, options);
     if (isCached) {
@@ -403,16 +403,29 @@ function handleFunctionCall(config: FunctionCallConfig): any {
   return result;
 }
 
-/**
- * Wraps a query builder with cache eviction functionality.
- * Automatically clears cache after successful execution of insert/update/delete operations.
- *
- * @param rawBuilder - The original query builder to wrap
- * @param table - The table being modified (used for cache eviction)
- * @param options - ForgeSQL ORM options including cache configuration
- * @param isCached - Whether to clear cache immediately
- * @returns Wrapped query builder with cache eviction
- */
+const CACHED_PROMISE_PROPS = new Set<string | symbol>(["then", "execute", "catch", "finally"]);
+
+/** Only `then` is always available; the other methods need an executable builder */
+function isCachedPromiseProp(target: any, prop: string | symbol): boolean {
+  return (
+    CACHED_PROMISE_PROPS.has(prop) && (prop === "then" || typeof target.execute === "function")
+  );
+}
+
+/** Executes the builder and applies the cache handling to the result or to the failure */
+function createCachedRun(
+  target: any,
+  table: MySqlTable,
+  options: ForgeSqlOrmOptions,
+  isCached: boolean,
+) {
+  return (onfulfilled?: any, onrejected?: any) =>
+    target.execute().then(
+      (rows: unknown[]) => handleSuccessfulExecution(rows, onfulfilled, table, options, isCached),
+      (error: unknown) => handleFailedExecution(error, onrejected, table, options, isCached),
+    );
+}
+
 /**
  * then/execute/catch/finally all run the query with the same cache handling, so that an explicit
  * `execute()` or `.catch()` has the same cache effects as awaiting the builder.
@@ -425,31 +438,32 @@ function createCachedPromiseMethod(
   options: ForgeSqlOrmOptions,
   isCached: boolean,
 ) {
-  const run = (onfulfilled?: any, onrejected?: any) =>
-    target.execute().then(
-      (rows: unknown[]) => handleSuccessfulExecution(rows, onfulfilled, table, options, isCached),
-      (error: unknown) => handleFailedExecution(error, onrejected, table, options, isCached),
-    );
-  let method: ((...args: any[]) => any) | undefined;
-  if (prop === "then" || typeof target.execute === "function") {
-    switch (prop) {
-      case "then":
-        method = run;
-        break;
-      case "execute":
-        method = () => run();
-        break;
-      case "catch":
-        method = (onrejected?: any) => run().catch(onrejected);
-        break;
-      case "finally":
-        method = (onfinally?: any) => run().finally(onfinally);
-        break;
-    }
+  if (!isCachedPromiseProp(target, prop)) {
+    return undefined;
   }
-  return method;
+  const run = createCachedRun(target, table, options, isCached);
+  if (prop === "then") {
+    return run;
+  }
+  if (prop === "execute") {
+    return () => run();
+  }
+  if (prop === "catch") {
+    return (onrejected?: any) => run().catch(onrejected);
+  }
+  return (onfinally?: any) => run().finally(onfinally);
 }
 
+/**
+ * Wraps a query builder with cache eviction functionality.
+ * Automatically clears cache after successful execution of insert/update/delete operations.
+ *
+ * @param rawBuilder - The original query builder to wrap
+ * @param table - The table being modified (used for cache eviction)
+ * @param options - ForgeSQL ORM options including cache configuration
+ * @param isCached - Whether to clear cache immediately
+ * @returns Wrapped query builder with cache eviction
+ */
 const wrapCacheEvictBuilder = <TTable extends MySqlTable>(
   rawBuilder: QueryBuilder,
   table: TTable,
