@@ -37,6 +37,7 @@ import { testEntity } from "../../entities/TestEntity";
 import { testEntityVersion } from "../../entities/TestEntityVersion";
 import { testEntityDateVersion } from "../../entities/TestEntityDateVersion";
 import { TestEntityVersionDifferentField as testEntityVersionDifferentField } from "../../entities/TestEntityVersionDifferentField";
+import { cacheApplicationContext } from "../../../src/utils/cacheContextUtils";
 import {
   assertVersionedWhere,
   collectAndEqualityColumns,
@@ -601,6 +602,100 @@ describe("Versioning context (Drizzle-style optimistic locking)", () => {
         }),
       ).rejects.toThrow("Optimistic locking failed");
       expect(clearTablesCache).toHaveBeenCalled();
+    });
+
+    describe("plain Drizzle db.insert / db.update / db.delete of a patched db", () => {
+      const patch = () =>
+        patchDbWithSelectAliased(drizzle(forgeDriver), { additionalMetadata }) as any;
+      const where = and(eq(testEntityVersion.id, 1), eq(testEntityVersion.version, 5));
+
+      it("are versioned inside a versioning context", async () => {
+        const db = patch();
+        await versioningApplicationContext.run({ enabled: true }, async () => {
+          await db.update(testEntityVersion).set({ name: "New" }).where(where);
+          expect(lastQuery().query).toBe(
+            "update `test_entity_version` set `name` = ?, `version` = `test_entity_version`.`version` + 1 where (`test_entity_version`.`id` = ? and `test_entity_version`.`version` = ?)",
+          );
+          await db.insert(testEntityVersion).values({ id: 1, name: "T" });
+          expect(lastQuery().params).toEqual([1, "T", 1]);
+        });
+      });
+
+      it("require the primary key and the version in where()", async () => {
+        const db = patch();
+        await expect(
+          versioningApplicationContext.run({ enabled: true }, async () => {
+            await db
+              .update(testEntityVersion)
+              .set({ name: "New" })
+              .where(eq(testEntityVersion.id, 1));
+          }),
+        ).rejects.toThrow("must be built only from AND-ed");
+      });
+
+      it("detect a conflict", async () => {
+        const db = patch();
+        noRowsAffected();
+        await expect(
+          versioningApplicationContext.run({ enabled: true }, async () => {
+            await db.delete(testEntityVersion).where(where);
+          }),
+        ).rejects.toThrow("Optimistic locking failed");
+      });
+
+      it("clear the cache like the *AndEvictCache builders", async () => {
+        const clearTablesCache = vi.fn().mockResolvedValue(undefined);
+        const db = patchDbWithSelectAliased(drizzle(forgeDriver), {
+          additionalMetadata,
+          cacheImplementation: {
+            getQueryResultsFromCache: vi.fn().mockResolvedValue(undefined),
+            setQueryResult: vi.fn().mockResolvedValue(undefined),
+            clearTablesCache,
+            clearExpiredCache: vi.fn().mockResolvedValue(undefined),
+          },
+        }) as any;
+        await db.update(testEntityVersion).set({ name: "New" }).where(eq(testEntityVersion.id, 1));
+        expect(clearTablesCache).toHaveBeenCalledTimes(1);
+
+        // inside a cache context the table is tracked and cleared at the end of the context
+        clearTablesCache.mockClear();
+        const context = { tables: new Set<string>() } as any;
+        await cacheApplicationContext.run(context, async () => {
+          await db.delete(testEntityVersion).where(eq(testEntityVersion.id, 1));
+        });
+        expect(clearTablesCache).not.toHaveBeenCalled();
+        expect(context.tables.has("test_entity_version")).toBe(true);
+      });
+
+      it("have no cache effects when no cache is configured", async () => {
+        const db = patch();
+        const context = { tables: new Set<string>() } as any;
+        await cacheApplicationContext.run(context, async () => {
+          await db
+            .update(testEntityVersion)
+            .set({ name: "New" })
+            .where(eq(testEntityVersion.id, 1));
+        });
+        expect(context.tables.size).toBe(0);
+      });
+
+      it("are not changed outside of a versioning context", async () => {
+        const db = patch();
+        await db.update(testEntityVersion).set({ name: "New" }).where(eq(testEntityVersion.id, 1));
+        expect(lastQuery().query).toBe(
+          "update `test_entity_version` set `name` = ? where `test_entity_version`.`id` = ?",
+        );
+      });
+
+      it("are not wrapped twice by the cache-aware builders or by repeated patching", async () => {
+        const db = patchDbWithSelectAliased(patch(), { additionalMetadata }) as any;
+        await versioningApplicationContext.run({ enabled: true }, async () => {
+          await db.updateWithCacheContext(testEntityVersion).set({ name: "New" }).where(where);
+        });
+        const query = lastQuery().query;
+        expect(query.split("`version` = ")).toHaveLength(3); // set + where: bumped exactly once
+        expect(query).toContain("`version` = `test_entity_version`.`version` + 1");
+      });
     });
 
     it("rejects insert().select() for versioned tables", async () => {

@@ -601,6 +601,14 @@ function wrapVersioningBuilder(rawBuilder: any, state: VersioningBuilderState): 
  * Applies versioning to the builder only inside a versioning context and only for tables
  * with a configured version field. Otherwise returns the builder untouched.
  */
+/**
+ * The original Drizzle `insert` / `update` / `delete` of a database, before they are replaced by the
+ * versioning-aware ones. The cache-aware builders start from these to avoid wrapping a builder twice.
+ */
+type RawModifyBuilders = Pick<MySqlRemoteDatabase<any>, "insert" | "update" | "delete">;
+
+const rawModifyBuilders = new WeakMap<object, RawModifyBuilders>();
+
 function applyVersioningIfNeeded<TTable extends MySqlTable>(
   builder: any,
   table: TTable,
@@ -623,7 +631,7 @@ function applyVersioningIfNeeded<TTable extends MySqlTable>(
  * @returns Insert query builder with cache eviction
  */
 function insertAndEvictCacheBuilder<TTable extends MySqlTable>(
-  db: MySqlRemoteDatabase<any>,
+  db: RawModifyBuilders,
   table: TTable,
   options: ForgeSqlOrmOptions,
   isCached: boolean,
@@ -644,7 +652,7 @@ function insertAndEvictCacheBuilder<TTable extends MySqlTable>(
  * @returns Update query builder with cache eviction
  */
 function updateAndEvictCacheBuilder<TTable extends MySqlTable>(
-  db: MySqlRemoteDatabase<any>,
+  db: RawModifyBuilders,
   table: TTable,
   options: ForgeSqlOrmOptions,
   isCached: boolean,
@@ -665,7 +673,7 @@ function updateAndEvictCacheBuilder<TTable extends MySqlTable>(
  * @returns Delete query builder with cache eviction
  */
 function deleteAndEvictCacheBuilder<TTable extends MySqlTable>(
-  db: MySqlRemoteDatabase<any>,
+  db: RawModifyBuilders,
   table: TTable,
   options: ForgeSqlOrmOptions,
   isCached: boolean,
@@ -1188,23 +1196,49 @@ function setupCacheAwareModifyMethods(
   db: MySqlRemoteDatabase<any>,
   newOptions: ForgeSqlOrmOptions,
 ): void {
+  // remember the original builders once, even if the same db is patched several times
+  let raw = rawModifyBuilders.get(db);
+  if (!raw) {
+    raw = { insert: db.insert.bind(db), update: db.update.bind(db), delete: db.delete.bind(db) };
+    rawModifyBuilders.set(db, raw);
+  }
+  const rawBuilders = raw;
   // Insert operations
   db.insertWithCacheContext = <TTable extends MySqlTable>(table: TTable) =>
-    insertAndEvictCacheBuilder(db, table, newOptions, false);
+    insertAndEvictCacheBuilder(rawBuilders, table, newOptions, false);
   db.insertAndEvictCache = <TTable extends MySqlTable>(table: TTable) =>
-    insertAndEvictCacheBuilder(db, table, newOptions, true);
+    insertAndEvictCacheBuilder(rawBuilders, table, newOptions, true);
 
   // Update operations
   db.updateWithCacheContext = <TTable extends MySqlTable>(table: TTable) =>
-    updateAndEvictCacheBuilder(db, table, newOptions, false);
+    updateAndEvictCacheBuilder(rawBuilders, table, newOptions, false);
   db.updateAndEvictCache = <TTable extends MySqlTable>(table: TTable) =>
-    updateAndEvictCacheBuilder(db, table, newOptions, true);
+    updateAndEvictCacheBuilder(rawBuilders, table, newOptions, true);
 
   // Delete operations
   db.deleteWithCacheContext = <TTable extends MySqlTable>(table: TTable) =>
-    deleteAndEvictCacheBuilder(db, table, newOptions, false);
+    deleteAndEvictCacheBuilder(rawBuilders, table, newOptions, false);
   db.deleteAndEvictCache = <TTable extends MySqlTable>(table: TTable) =>
-    deleteAndEvictCacheBuilder(db, table, newOptions, true);
+    deleteAndEvictCacheBuilder(rawBuilders, table, newOptions, true);
+
+  // Plain Drizzle builders are versioned inside a versioning context. With a configured cache they also
+  // behave like the *AndEvictCache ones (the local and the global cache of the table are cleared after a
+  // write); without a cache they behave exactly like the original Drizzle builders.
+  const hasCache = newOptions.cacheImplementation !== undefined;
+  Object.assign(db, {
+    insert: <TTable extends MySqlTable>(table: TTable) =>
+      hasCache
+        ? insertAndEvictCacheBuilder(rawBuilders, table, newOptions, true)
+        : applyVersioningIfNeeded(rawBuilders.insert(table), table, newOptions, "insert"),
+    update: <TTable extends MySqlTable>(table: TTable) =>
+      hasCache
+        ? updateAndEvictCacheBuilder(rawBuilders, table, newOptions, true)
+        : applyVersioningIfNeeded(rawBuilders.update(table), table, newOptions, "update"),
+    delete: <TTable extends MySqlTable>(table: TTable) =>
+      hasCache
+        ? deleteAndEvictCacheBuilder(rawBuilders, table, newOptions, true)
+        : applyVersioningIfNeeded(rawBuilders.delete(table), table, newOptions, "delete"),
+  });
 }
 
 /**

@@ -111,6 +111,7 @@ To use caching, you need to use Forge-SQL-ORM methods that support cache managem
 - `forgeSQL.getDrizzleQueryBuilder().insertAndEvictCache()`
 - `forgeSQL.getDrizzleQueryBuilder().updateAndEvictCache()`
 - `forgeSQL.getDrizzleQueryBuilder().deleteAndEvictCache()`
+- `forgeSQL.getDrizzleQueryBuilder().insert()` / `update()` / `delete()` (in forge-sql-orm-extra the cache is always configured)
 
 **Methods that participate in cache context only (batch eviction):**
 
@@ -122,12 +123,6 @@ To use caching, you need to use Forge-SQL-ORM methods that support cache managem
   - `forgeSQL.getDrizzleQueryBuilder().insertWithCacheContext()`
   - `forgeSQL.getDrizzleQueryBuilder().updateWithCacheContext()`
   - `forgeSQL.getDrizzleQueryBuilder().deleteWithCacheContext()`
-
-**Methods do not do evict cache, better do not use with cache feature:**
-
-- `forgeSQL.getDrizzleQueryBuilder().insert()`
-- `forgeSQL.getDrizzleQueryBuilder().update()`
-- `forgeSQL.getDrizzleQueryBuilder().delete()`
 
 **Cacheable methods:**
 
@@ -495,7 +490,7 @@ const optimizedData = await forgeSQL.executeWithLocalCacheContextAndReturnValue(
 | `insertAndEvictCache()`                                                | Simple inserts without conflicts                                                                                       | ⚠️ Context | ✅ Yes               |
 | `updateAndEvictCache()`                                                | Simple updates without conflicts                                                                                       | ⚠️ Context | ✅ Yes               |
 | `deleteAndEvictCache()`                                                | Simple deletes without conflicts                                                                                       | ⚠️ Context | ✅ Yes               |
-| `insert/update/delete`                                                 | Basic Drizzle operations                                                                                               | ⚠️ Context | ❌ No                |
+| `insert/update/delete`                                                 | Basic Drizzle operations                                                                                               | ⚠️ Context | ✅ Yes               |
 | `selectFrom()`                                                         | All-column queries with field aliasing                                                                                 | ❌ No      | Local Cache          |
 | `selectDistinctFrom()`                                                 | Distinct all-column queries with field aliasing                                                                        | ❌ No      | Local Cache          |
 | `selectCacheableFrom()`                                                | All-column queries with field aliasing and caching                                                                     | ❌ No      | Local + Global Cache |

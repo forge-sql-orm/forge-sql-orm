@@ -320,6 +320,9 @@ export interface QueryBuilderForgeSql {
    *
    * Outside of this context the builders behave as before (no versioning).
    *
+   * `getDrizzleQueryBuilder().insert/update/delete` are versioned in the same way (and, when a cache is
+   * configured, clear it like the `*AndEvictCache` builders).
+   *
    * ⚠️ Create the builders (`update(...).set(...).where(...)`) **inside** the callback: a builder created
    * outside the context is never versioned, even if it is awaited inside it.
    * `insert().select(...)` is rejected for versioned tables because the version cannot be initialized.

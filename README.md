@@ -186,7 +186,7 @@ import { forgeDriver } from "forge-sql-orm";
 const db = drizzle(forgeDriver);
 ```
 
-Best for: Simple Modify operations without optimistic locking. Note that you need to manually patch drizzle `patchDbWithSelectAliased` for select fields to prevent field name collisions in Atlassian Forge SQL. Optimistic locking in this mode is available through the patched `*WithCacheContext` builders inside `runInVersioningContext` (see [Direct Drizzle Usage](#direct-drizzle-usage-with-custom-driver)).
+Best for: Simple Modify operations. Patch drizzle with `patchDbWithSelectAliased` for select fields to prevent field name collisions in Atlassian Forge SQL. `db.insert/update/delete` use optimistic locking inside `runInVersioningContext` (see [Direct Drizzle Usage](#direct-drizzle-usage-with-custom-driver)).
 
 ### 3. Local Cache Optimization
 
@@ -496,7 +496,7 @@ const forgeSQL = new ForgeSQL();
 await forgeSQL.modifyWithVersioning().insert(Users, [userData]);
 await forgeSQL.modifyWithVersioning().updateById(updateData, Users);
 
-// Basic Drizzle operations (no versioning)
+// Basic Drizzle operations (no versioning outside of executeWithVersioningContext)
 await forgeSQL.insert(Users).values(userData);
 await forgeSQL.update(Users).set(updateData).where(eq(Users.id, 1));
 
@@ -594,7 +594,7 @@ This approach gives you direct access to all Drizzle ORM features while still us
 
 ## Direct Drizzle Usage with Custom Driver
 
-If you prefer to use Drizzle ORM directly without most of the additional features of Forge-SQL-ORM, you can use the custom driver. Optimistic locking is opt-in here too: pass `additionalMetadata` to `patchDbWithSelectAliased` and run the patched `insertWithCacheContext` / `updateWithCacheContext` / `deleteWithCacheContext` builders inside `runInVersioningContext` (see [Optimistic Locking](#optimistic-locking)). The plain `db.insert/update/delete` are never versioned:
+If you prefer to use Drizzle ORM directly without most of the additional features of Forge-SQL-ORM, you can use the custom driver. Optimistic locking is opt-in here too: pass `additionalMetadata` to `patchDbWithSelectAliased` and run `db.insert/update/delete` (or the patched `*WithCacheContext` builders) inside `runInVersioningContext` (see [Optimistic Locking](#optimistic-locking)). If a cache is configured (see [**forge-sql-orm-extra**](forge-sql-orm-extra/README.md)), the patched `db.insert/update/delete` also clear the cache of the table, like `*AndEvictCache`. Without a cache they work as plain Drizzle:
 
 ```typescript
 import { drizzle } from "drizzle-orm/mysql-proxy";
@@ -1226,7 +1226,7 @@ await forgeSQL.update(Users).set({ name: "Smith Updated" }).where(eq(Users.id, 1
 await forgeSQL.delete(Users).where(eq(Users.id, 1));
 ```
 
-> These builders do not use optimistic locking unless they run inside [`executeWithVersioningContext`](#versioning-context-drizzle-style).
+> These builders do not use optimistic locking unless they run inside [`executeWithVersioningContext`](#versioning-context-drizzle-style). `forgeSQL.getDrizzleQueryBuilder().insert/update/delete` work the same way.
 >
 > Cache-aware variants (`insertAndEvictCache`, `modifyWithVersioningAndEvictCache`, `executeWithCacheContext`, …) are in [**forge-sql-orm-extra**](forge-sql-orm-extra/README.md).
 
@@ -1456,7 +1456,7 @@ const updated = await forgeSQL.executeWithVersioningContextAndReturnValue(async 
 });
 ```
 
-When working with a patched Drizzle instance directly (without the `ForgeSQL` class), use `runInVersioningContext` with the `*WithCacheContext` builders:
+When working with a patched Drizzle instance directly (without the `ForgeSQL` class), use `runInVersioningContext`. The regular `db.insert/update/delete` (and the `*WithCacheContext` / `*AndEvictCache` builders) are versioned inside it:
 
 ```typescript
 import { drizzle } from "drizzle-orm/mysql-proxy";
@@ -1468,7 +1468,7 @@ const db = patchDbWithSelectAliased(drizzle(forgeDriver), {
 
 await runInVersioningContext(async () => {
   await db
-    .updateWithCacheContext(users)
+    .update(users)
     .set({ name: "New name" })
     .where(and(eq(users.id, 1), eq(users.updatedAt, readVersion)));
 });
