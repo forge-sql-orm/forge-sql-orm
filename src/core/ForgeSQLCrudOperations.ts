@@ -71,7 +71,9 @@ export class ForgeSQLCrudOperations implements VerioningModificationForgeSQL {
     );
 
     // Drizzle rejects an empty SET; assigning a column to itself keeps every stored value
-    const noopKey = Object.keys(columns)[0];
+    // (never the version column: assigning it explicitly would suppress the automatic version increment)
+    const columnKeys = Object.keys(columns);
+    const noopKey = columnKeys.find((key) => key !== versionMetadata?.fieldName) ?? columnKeys[0];
     const result = await runInVersioningContext(async () => {
       const queryBuilder = this.forgeOperations
         .insert(schema)

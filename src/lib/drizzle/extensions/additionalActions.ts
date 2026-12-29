@@ -420,13 +420,16 @@ function isCachedPromiseProp(
 }
 
 /** Executes the builder and applies the cache handling to the result or to the failure */
+type Fulfilled = ((value: unknown) => unknown) | null;
+type Rejected = ((reason: unknown) => unknown) | null;
+
 function createCachedRun(
-  target: any,
+  target: { execute: (...args: unknown[]) => Promise<unknown[]> },
   table: MySqlTable,
   options: ForgeSqlOrmOptions,
   isCached: boolean,
 ) {
-  return (executeArgs: unknown[], onfulfilled?: any, onrejected?: any) =>
+  return (executeArgs: unknown[], onfulfilled?: Fulfilled, onrejected?: Rejected) =>
     target.execute(...executeArgs).then(
       (rows: unknown[]) => handleSuccessfulExecution(rows, onfulfilled, table, options, isCached),
       (error: unknown) => handleFailedExecution(error, onrejected, table, options, isCached),
@@ -450,16 +453,16 @@ function createCachedPromiseMethod(
   }
   const run = createCachedRun(target, table, options, isCached);
   if (prop === "then") {
-    return (onfulfilled?: any, onrejected?: any) => run([], onfulfilled, onrejected);
+    return (onfulfilled?: Fulfilled, onrejected?: Rejected) => run([], onfulfilled, onrejected);
   }
   if (prop === "execute") {
     // forward the arguments, e.g. values of sql.placeholder()
     return (...executeArgs: unknown[]) => run(executeArgs);
   }
   if (prop === "catch") {
-    return (onrejected?: any) => run([]).catch(onrejected);
+    return (onrejected?: Rejected) => run([]).catch(onrejected);
   }
-  return (onfinally?: any) => run([]).finally(onfinally);
+  return (onfinally?: (() => void) | null) => run([]).finally(onfinally);
 }
 
 /**

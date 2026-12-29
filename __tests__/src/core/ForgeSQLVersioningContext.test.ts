@@ -481,6 +481,15 @@ describe("Versioning context (Drizzle-style optimistic locking)", () => {
       expect(lastQuery().query).toContain("on duplicate key update");
     });
 
+    it("the no-op fallback of updateIfExists does not suppress the version increment", async () => {
+      await forgeSQL
+        .modifyWithVersioning()
+        .insert(testEntityVersion, [{ id: 1 }, { name: "New" }] as any, true);
+      const { query } = lastQuery();
+      expect(query).toContain("`version` = `test_entity_version`.`version` + 1");
+      expect(query).not.toContain("`version` = `version`");
+    });
+
     it("updateById reads the stored version when the supplied version is undefined or null", async () => {
       for (const supplied of [undefined, null]) {
         vi.mocked(sql.prepare).mockClear();
