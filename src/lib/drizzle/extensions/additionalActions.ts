@@ -425,26 +425,29 @@ function createCachedPromiseMethod(
   options: ForgeSqlOrmOptions,
   isCached: boolean,
 ) {
-  if (prop !== "then" && typeof target.execute !== "function") {
-    return undefined;
-  }
   const run = (onfulfilled?: any, onrejected?: any) =>
     target.execute().then(
       (rows: unknown[]) => handleSuccessfulExecution(rows, onfulfilled, table, options, isCached),
       (error: unknown) => handleFailedExecution(error, onrejected, table, options, isCached),
     );
-  switch (prop) {
-    case "then":
-      return run;
-    case "execute":
-      return () => run();
-    case "catch":
-      return (onrejected?: any) => run().catch(onrejected);
-    case "finally":
-      return (onfinally?: any) => run().finally(onfinally);
-    default:
-      return undefined;
+  let method: ((...args: any[]) => any) | undefined;
+  if (prop === "then" || typeof target.execute === "function") {
+    switch (prop) {
+      case "then":
+        method = run;
+        break;
+      case "execute":
+        method = () => run();
+        break;
+      case "catch":
+        method = (onrejected?: any) => run().catch(onrejected);
+        break;
+      case "finally":
+        method = (onfinally?: any) => run().finally(onfinally);
+        break;
+    }
   }
+  return method;
 }
 
 const wrapCacheEvictBuilder = <TTable extends MySqlTable>(
@@ -613,6 +616,23 @@ function isBuilder(value: any): boolean {
   return typeof value === "object" && value !== null && "execute" in value;
 }
 
+/** where() is validated when it is set; a prepared query has no builder config, so it is validated on prepare() */
+function checkBeforeVersionedCall(
+  target: any,
+  prop: string | symbol,
+  args: any[],
+  { info, kind }: VersioningBuilderState,
+): void {
+  if (kind === "insert") {
+    return;
+  }
+  if (prop === "where") {
+    assertVersionedWhere(args[0], info);
+  } else if (prop === "prepare") {
+    assertVersionedWhere(target.config?.where, info);
+  }
+}
+
 /** Wraps a builder method: validates where(), transforms arguments, re-wraps the returned builder */
 function createVersionedMethod(
   target: any,
@@ -620,18 +640,13 @@ function createVersionedMethod(
   prop: string | symbol,
   state: VersioningBuilderState,
 ) {
-  const { info, kind } = state;
-  const isWhere = prop === "where" && kind !== "insert";
-  const isPrepare = prop === "prepare" && kind !== "insert";
+  const isPrepare = prop === "prepare" && state.kind !== "insert";
   return (...args: any[]) => {
-    if (isWhere) {
-      assertVersionedWhere(args[0], info);
-    }
-    if (isPrepare) {
-      // a prepared query has no builder config any more: validate the where() now
-      assertVersionedWhere(target.config?.where, info);
-    }
-    const result = method.apply(target, transformVersioningArgs(info, kind, prop, args));
+    checkBeforeVersionedCall(target, prop, args, state);
+    const result = method.apply(
+      target,
+      transformVersioningArgs(state.info, state.kind, prop, args),
+    );
     if (!isBuilder(result)) {
       return result;
     }
