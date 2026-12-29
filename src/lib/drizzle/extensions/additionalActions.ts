@@ -442,7 +442,7 @@ function createCachedRun(
  * Returns undefined for any other property, and for objects that cannot be executed.
  */
 function createCachedPromiseMethod(
-  target: any,
+  target: QueryBuilder,
   prop: string | symbol,
   table: MySqlTable,
   options: ForgeSqlOrmOptions,
@@ -530,18 +530,29 @@ function createCacheEvictBuilder<TTable extends MySqlTable, TBuilder>(
  */
 type VersioningKind = "insert" | "update" | "delete";
 
-type ArgsTransformer = (info: TableVersionInfo, args: any[]) => any[];
+/** A Drizzle builder (or prepared query) that the proxies handle dynamically */
+interface DynamicBuilder {
+  execute?: (...args: unknown[]) => Promise<unknown>;
+  then?: (...args: unknown[]) => unknown;
+  config?: { where?: SQL };
+  [key: string | symbol]: unknown;
+}
+
+/** An object argument of set() / values() / onDuplicateKeyUpdate() */
+type RowArg = Record<string, unknown>;
+
+type ArgsTransformer = (info: TableVersionInfo, args: unknown[]) => unknown[];
 
 /** update().set(): bump the version unless it is given explicitly (e.g. computed by updateById) */
 const transformUpdateSet: ArgsTransformer = (info, args) =>
-  args[0]?.[info.versionKey] === undefined
-    ? [{ ...args[0], [info.versionKey]: nextVersionValue(info) }]
+  (args[0] as RowArg | undefined)?.[info.versionKey] === undefined
+    ? [{ ...(args[0] as RowArg), [info.versionKey]: nextVersionValue(info) }]
     : args;
 
 /** insert().values(): initialize the version of every inserted row */
 const transformInsertValues: ArgsTransformer = (info, args) => {
-  const withInitialVersion = (value: any) => ({
-    ...value,
+  const withInitialVersion = (value: unknown) => ({
+    ...(value as RowArg),
     [info.versionKey]: initialVersionValue(info),
   });
   const values = args[0];
@@ -550,11 +561,12 @@ const transformInsertValues: ArgsTransformer = (info, args) => {
 
 /** insert().onDuplicateKeyUpdate(): bump the version unless it is given explicitly */
 const transformInsertDuplicate: ArgsTransformer = (info, args) => {
-  const set = args[0]?.set ?? {};
+  const arg = args[0] as { set?: RowArg } | undefined;
+  const set = arg?.set ?? {};
   return [
     set[info.versionKey] !== undefined
-      ? args[0]
-      : { ...args[0], set: { ...set, [info.versionKey]: nextVersionValue(info) } },
+      ? arg
+      : { ...arg, set: { ...set, [info.versionKey]: nextVersionValue(info) } },
   ];
 };
 
@@ -577,8 +589,8 @@ function transformVersioningArgs(
   info: TableVersionInfo,
   kind: VersioningKind,
   prop: string | symbol,
-  args: any[],
-): any[] {
+  args: unknown[],
+): unknown[] {
   const transformer = typeof prop === "string" ? ARGS_TRANSFORMERS[`${kind}.${prop}`] : undefined;
   return transformer ? transformer(info, args) : args;
 }
@@ -595,15 +607,22 @@ interface VersioningBuilderState {
  * execute(): for update/delete validates the where() that is set on the builder at execution time
  * and fails when no row was affected.
  */
-function createVersionedExecute(target: any, { info, kind, prepared }: VersioningBuilderState) {
-  return async (...args: any[]) => {
+function createVersionedExecute(
+  target: DynamicBuilder,
+  { info, kind, prepared }: VersioningBuilderState,
+) {
+  return async (...args: unknown[]) => {
+    const execute = target.execute;
+    if (!execute) {
+      throw new Error(`Versioning context: ${info.tableName} builder cannot be executed`);
+    }
     if (kind === "insert") {
-      return target.execute(...args);
+      return execute.apply(target, args);
     }
     if (!prepared) {
       assertVersionedWhere(target.config?.where, info);
     }
-    const result = await target.execute(...args);
+    const result = (await execute.apply(target, args)) as { affectedRows?: number }[] | undefined;
     if (result?.[0]?.affectedRows === 0) {
       throw new OptimisticLockingError(info.tableName);
     }
@@ -617,7 +636,7 @@ function createVersionedExecute(target: any, { info, kind, prepared }: Versionin
  * (so they do not turn into thenables).
  */
 function createVersionedPromiseMethod(
-  target: any,
+  target: DynamicBuilder,
   state: VersioningBuilderState,
   prop: string | symbol,
 ) {
@@ -627,25 +646,26 @@ function createVersionedPromiseMethod(
   const run = () => createVersionedExecute(target, state)();
   switch (prop) {
     case "then":
-      return (onFulfilled?: any, onRejected?: any) => run().then(onFulfilled, onRejected);
+      return (onFulfilled?: Fulfilled, onRejected?: Rejected) =>
+        run().then(onFulfilled, onRejected);
     case "catch":
-      return (onRejected?: any) => run().catch(onRejected);
+      return (onRejected?: Rejected) => run().catch(onRejected);
     case "finally":
-      return (onFinally?: any) => run().finally(onFinally);
+      return (onFinally?: (() => void) | null) => run().finally(onFinally);
     default:
       return undefined;
   }
 }
 
-function isBuilder(value: any): boolean {
+function isBuilder(value: unknown): value is DynamicBuilder {
   return typeof value === "object" && value !== null && "execute" in value;
 }
 
 /** where() is validated when it is set; a prepared query has no builder config, so it is validated on prepare() */
 function checkBeforeVersionedCall(
-  target: any,
+  target: DynamicBuilder,
   prop: string | symbol,
-  args: any[],
+  args: unknown[],
   { info, kind }: VersioningBuilderState,
 ): void {
   if (kind === "insert") {
@@ -660,14 +680,14 @@ function checkBeforeVersionedCall(
 
 /** Wraps a builder method: validates where(), transforms arguments, re-wraps the returned builder */
 function createVersionedMethod(
-  target: any,
-  method: (...args: any[]) => any,
+  target: DynamicBuilder,
+  method: (...args: unknown[]) => unknown,
   prop: string | symbol,
   state: VersioningBuilderState,
-  self: any,
+  self: unknown,
 ) {
   const isPrepare = prop === "prepare" && state.kind !== "insert";
-  return (...args: any[]) => {
+  return (...args: unknown[]) => {
     checkBeforeVersionedCall(target, prop, args, state);
     const result = method.apply(
       target,
@@ -685,11 +705,11 @@ function createVersionedMethod(
 }
 
 function resolveVersionedMember(
-  target: any,
+  target: DynamicBuilder,
   prop: string | symbol,
-  receiver: any,
+  receiver: unknown,
   state: VersioningBuilderState,
-  self: any,
+  self: unknown,
 ) {
   if (prop === "execute") {
     return createVersionedExecute(target, state);
@@ -698,16 +718,20 @@ function resolveVersionedMember(
   if (promiseMethod) {
     return promiseMethod;
   }
-  const value = Reflect.get(target, prop, receiver);
+  const value: unknown = Reflect.get(target, prop, receiver);
   return typeof value === "function"
-    ? createVersionedMethod(target, value, prop, state, self)
+    ? createVersionedMethod(target, value as (...args: unknown[]) => unknown, prop, state, self)
     : value;
 }
 
-function wrapVersioningBuilder(rawBuilder: any, state: VersioningBuilderState): any {
+function wrapVersioningBuilder<TBuilder extends object>(
+  rawBuilder: TBuilder,
+  state: VersioningBuilderState,
+): TBuilder {
   // fluent methods return this proxy itself, not the receiver (which may be an outer cache proxy)
-  const proxy: any = new Proxy(rawBuilder, {
-    get: (target, prop, receiver) => resolveVersionedMember(target, prop, receiver, state, proxy),
+  const proxy: TBuilder = new Proxy(rawBuilder, {
+    get: (target, prop, receiver) =>
+      resolveVersionedMember(target as DynamicBuilder, prop, receiver, state, proxy),
   });
   return proxy;
 }
@@ -720,16 +744,19 @@ function wrapVersioningBuilder(rawBuilder: any, state: VersioningBuilderState): 
  * The original Drizzle `insert` / `update` / `delete` of a database, before they are replaced by the
  * versioning-aware ones. The cache-aware builders start from these to avoid wrapping a builder twice.
  */
-type RawModifyBuilders = Pick<MySqlRemoteDatabase<any>, "insert" | "update" | "delete" | "with">;
+type RawModifyBuilders = Pick<
+  MySqlRemoteDatabase<Record<string, unknown>>,
+  "insert" | "update" | "delete" | "with"
+>;
 
 const rawModifyBuilders = new WeakMap<object, RawModifyBuilders>();
 
-function applyVersioningIfNeeded<TTable extends MySqlTable>(
-  builder: any,
+function applyVersioningIfNeeded<TBuilder extends object, TTable extends MySqlTable>(
+  builder: TBuilder,
   table: TTable,
   options: ForgeSqlOrmOptions,
   kind: VersioningKind,
-): any {
+): TBuilder {
   if (!versioningApplicationContext.getStore()) {
     return builder;
   }
@@ -1352,8 +1379,8 @@ function setupCacheAwareModifyMethods(
     delete: <TTable extends MySqlTable>(table: TTable) =>
       deleteAndEvictCacheBuilder(rawBuilders, table, newOptions, false),
     // db.with(cte).update/delete build their own builders, so they need the same treatment
-    with: (...queries: any[]) => {
-      const withBuilders = (rawBuilders.with as (...args: any[]) => any)(...queries);
+    with: (...queries: Parameters<RawModifyBuilders["with"]>) => {
+      const withBuilders = rawBuilders.with(...queries);
       const raw = {
         update: (table: MySqlTable) => withBuilders.update(table),
         delete: (table: MySqlTable) => withBuilders.delete(table),
