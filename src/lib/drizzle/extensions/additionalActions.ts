@@ -409,7 +409,10 @@ const CACHED_PROMISE_PROPS = new Set<string | symbol>(["then", "execute", "catch
  * `execute` exists only on a builder that can be executed (an insert has no execute before values()).
  * then/catch/finally only on a query promise: a prepared query has execute() but must not run when awaited.
  */
-function isCachedPromiseProp(target: any, prop: string | symbol): boolean {
+function isCachedPromiseProp(
+  target: { execute?: unknown; then?: unknown },
+  prop: string | symbol,
+): boolean {
   if (!CACHED_PROMISE_PROPS.has(prop) || typeof target.execute !== "function") {
     return false;
   }
