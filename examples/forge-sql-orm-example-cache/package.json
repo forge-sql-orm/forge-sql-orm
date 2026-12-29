@@ -27,7 +27,7 @@
   "devDependencies": {
     "@types/node": "^26.6.12",
     "forge-sql-orm-cli": "../../forge-sql-orm-cli",
-    "knip": "^6.57.0",
+    "knip": "^6.59.0",
     "typescript": "^6.0.3"
   },
   "overrides": {
