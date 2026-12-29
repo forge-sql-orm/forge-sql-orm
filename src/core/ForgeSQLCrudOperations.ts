@@ -59,10 +59,14 @@ export class ForgeSQLCrudOperations implements VerioningModificationForgeSQL {
     const { tableName, columns } = getTableMetadata(schema);
     const versionMetadata = this.validateVersionField(tableName, columns);
 
-    // On duplicate key every column of the batch takes the incoming value. The version field is left out:
-    // the versioning context advances it (see executeWithVersioningContext).
-    const duplicateUpdateKeys = [...new Set(models.flatMap((model) => Object.keys(model)))].filter(
-      (key) => key in columns && key !== versionMetadata?.fieldName,
+    // On duplicate key the columns supplied by every row of the batch take the incoming value; a column that
+    // some row omits would get its default there, so it keeps the stored value. The version field is left
+    // out: the versioning context advances it (see executeWithVersioningContext).
+    const duplicateUpdateKeys = Object.keys(models[0]).filter(
+      (key) =>
+        key in columns &&
+        key !== versionMetadata?.fieldName &&
+        models.every((model) => key in model),
     );
 
     const result = await runInVersioningContext(async () => {
@@ -171,7 +175,7 @@ export class ForgeSQLCrudOperations implements VerioningModificationForgeSQL {
     );
 
     // Prepare update data with version
-    const updateData = this.prepareUpdateData(entity, versionMetadata, columns, currentVersion);
+    const updateData = this.prepareUpdateData(entity, versionMetadata);
 
     const conditions: SQL<unknown>[] = [eq(primaryKeyColumn, id)];
     const versionField = versionMetadata ? columns?.[versionMetadata.fieldName] : undefined;
@@ -434,45 +438,22 @@ export class ForgeSQLCrudOperations implements VerioningModificationForgeSQL {
   }
 
   /**
-   * Calculates new version value based on field type.
-   * Coerces `currentVersion` via `Number()` so DECIMAL columns returned as
-   * strings increment instead of concatenating; non-numeric inputs propagate
-   * as `NaN` (matching prior behavior for missing/invalid versions).
-   */
-  private calculateNewVersionValue(fieldType: string, currentVersion: unknown): Date | number {
-    const dateTimeTypes = ["datetime", "timestamp"];
-    return dateTimeTypes.includes(baseSqlType(fieldType)) ? new Date() : Number(currentVersion) + 1;
-  }
-
-  /**
-   * Prepares update data with version field.
+   * Prepares update data. The version field is removed from the SET list: the versioning context
+   * advances it (`<column> + 1` evaluated by the database, or the current date), so large `decimal`
+   * versions are never converted to a JavaScript number.
    * @template T - The type of the table schema
    * @param {Partial<InferInsertModel<T>>} entity - The entity to update
    * @param {Object | undefined} versionMetadata - Version field metadata
-   * @param {Record<string, AnyColumn>} columns - The table columns
-   * @param {unknown} currentVersion - The current version value
    * @returns {Partial<InferInsertModel<T>>} The prepared update data
    */
   private prepareUpdateData<T extends AnyMySqlTable>(
     entity: Partial<InferInsertModel<T>>,
     versionMetadata: { fieldName: string; type: string } | undefined,
-    columns: Record<string, AnyColumn>,
-    currentVersion: unknown,
   ): Partial<InferInsertModel<T>> {
     const updateData = { ...entity };
-
-    if (versionMetadata && columns) {
-      const versionField = columns[versionMetadata.fieldName];
-      if (versionField) {
-        const fieldType = versionField.getSQLType();
-        updateData[versionMetadata.fieldName as keyof typeof updateData] =
-          this.calculateNewVersionValue(
-            fieldType,
-            currentVersion,
-          ) as (typeof updateData)[keyof typeof updateData];
-      }
+    if (versionMetadata) {
+      delete updateData[versionMetadata.fieldName as keyof typeof updateData];
     }
-
     return updateData;
   }
 

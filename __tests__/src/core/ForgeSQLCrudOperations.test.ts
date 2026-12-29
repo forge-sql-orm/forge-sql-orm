@@ -346,10 +346,10 @@ describe("ForgeSQLCrudOperations", () => {
       .modifyWithVersioning()
       .updateById({ id: 1, name: "Updated", version: 2 }, testEntityVersion);
     expect(vi.mocked(sql.prepare)).toHaveBeenCalledWith(
-      "update `test_entity_version` set `id` = ?, `name` = ?, `version` = ? where (`test_entity_version`.`id` = ? and `test_entity_version`.`version` = ?)",
+      "update `test_entity_version` set `id` = ?, `name` = ?, `version` = `test_entity_version`.`version` + 1 where (`test_entity_version`.`id` = ? and `test_entity_version`.`version` = ?)",
     );
     const preparedStatement = vi.mocked(sql.prepare).mock.results[0].value;
-    expect(preparedStatement.bindParams).toHaveBeenCalledWith(1, "Updated", 3, 1, 2);
+    expect(preparedStatement.bindParams).toHaveBeenCalledWith(1, "Updated", 1, 2);
     expect(preparedStatement.execute).toHaveBeenCalled();
   });
   it("should call SQL prepare and execute on updateById With version column", async () => {
@@ -357,10 +357,10 @@ describe("ForgeSQLCrudOperations", () => {
       .modifyWithVersioning()
       .updateById({ id: 1, name: "Updated", version: 2 }, TestEntityVersionDifferentField);
     expect(vi.mocked(sql.prepare)).toHaveBeenCalledWith(
-      "update `test_entity_diff_version` set `id` = ?, `name` = ?, `version_different_field` = ? where (`test_entity_diff_version`.`id` = ? and `test_entity_diff_version`.`version_different_field` = ?)",
+      "update `test_entity_diff_version` set `id` = ?, `name` = ?, `version_different_field` = `test_entity_diff_version`.`version_different_field` + 1 where (`test_entity_diff_version`.`id` = ? and `test_entity_diff_version`.`version_different_field` = ?)",
     );
     const preparedStatement = vi.mocked(sql.prepare).mock.results[0].value;
-    expect(preparedStatement.bindParams).toHaveBeenCalledWith(1, "Updated", 3, 1, 2);
+    expect(preparedStatement.bindParams).toHaveBeenCalledWith(1, "Updated", 1, 2);
     expect(preparedStatement.execute).toHaveBeenCalled();
   });
 

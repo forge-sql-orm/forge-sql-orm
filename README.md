@@ -1413,7 +1413,7 @@ await forgeSQL.executeWithVersioningContext(async () => {
 
 Rules inside the context (for tables with a version field):
 
-- `insert`: the version is initialized automatically (also bumped in `onDuplicateKeyUpdate`, unless you set it explicitly there). `modifyWithVersioning().insert(..., updateIfExists = true)` takes the incoming values for every column of the batch on duplicate key and advances the version.
+- `insert`: the version is initialized automatically (also bumped in `onDuplicateKeyUpdate`, unless you set it explicitly there). `modifyWithVersioning().insert(..., updateIfExists = true)` takes the incoming values on duplicate key and advances the version. Only columns that every row of the batch supplies are updated; a column omitted by some row keeps the stored value.
 - `update` / `delete`: `where()` is required and must consist only of `AND`-ed `eq()` conditions that include the primary key (all columns of a composite key) and the version. Otherwise an error is thrown before the query is sent (`or()`, `inArray()`, raw `sql` are rejected).
 - `update` / `delete`: if no row was affected, an `OptimisticLockingError` (`Optimistic locking failed: record in table <name> has been modified`) is thrown. The by-id API throws a plain `Error` with the same `Optimistic locking failed: record with primary key <id> has been modified` prefix.
 - If `set()` does not contain the version field, it is bumped automatically; an explicitly passed version value is used as is.

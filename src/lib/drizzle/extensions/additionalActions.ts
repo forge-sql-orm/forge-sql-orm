@@ -413,6 +413,40 @@ function handleFunctionCall(config: FunctionCallConfig): any {
  * @param isCached - Whether to clear cache immediately
  * @returns Wrapped query builder with cache eviction
  */
+/**
+ * then/execute/catch/finally all run the query with the same cache handling, so that an explicit
+ * `execute()` or `.catch()` has the same cache effects as awaiting the builder.
+ * Returns undefined for any other property, and for objects that cannot be executed.
+ */
+function createCachedPromiseMethod(
+  target: any,
+  prop: string | symbol,
+  table: MySqlTable,
+  options: ForgeSqlOrmOptions,
+  isCached: boolean,
+) {
+  if (prop !== "then" && typeof target.execute !== "function") {
+    return undefined;
+  }
+  const run = (onfulfilled?: any, onrejected?: any) =>
+    target.execute().then(
+      (rows: unknown[]) => handleSuccessfulExecution(rows, onfulfilled, table, options, isCached),
+      (error: unknown) => handleFailedExecution(error, onrejected, table, options, isCached),
+    );
+  switch (prop) {
+    case "then":
+      return run;
+    case "execute":
+      return () => run();
+    case "catch":
+      return (onrejected?: any) => run().catch(onrejected);
+    case "finally":
+      return (onfinally?: any) => run().finally(onfinally);
+    default:
+      return undefined;
+  }
+}
+
 const wrapCacheEvictBuilder = <TTable extends MySqlTable>(
   rawBuilder: QueryBuilder,
   table: TTable,
@@ -421,13 +455,9 @@ const wrapCacheEvictBuilder = <TTable extends MySqlTable>(
 ): QueryBuilder => {
   return new Proxy(rawBuilder, {
     get(target, prop, receiver) {
-      if (prop === "then") {
-        return (onfulfilled?: any, onrejected?: any) =>
-          target.execute().then(
-            (rows: unknown[]) =>
-              handleSuccessfulExecution(rows, onfulfilled, table, options, isCached),
-            (error: unknown) => handleFailedExecution(error, onrejected, table, options, isCached),
-          );
+      const promiseMethod = createCachedPromiseMethod(target, prop, table, options, isCached);
+      if (promiseMethod) {
+        return promiseMethod;
       }
 
       const value = Reflect.get(target, prop, receiver);
@@ -529,18 +559,22 @@ function transformVersioningArgs(
 interface VersioningBuilderState {
   info: TableVersionInfo;
   kind: VersioningKind;
+  /** true for the object returned by `prepare()`: its where() was already validated at prepare time */
+  prepared?: boolean;
 }
 
 /**
  * execute(): for update/delete validates the where() that is set on the builder at execution time
  * and fails when no row was affected.
  */
-function createVersionedExecute(target: any, { info, kind }: VersioningBuilderState) {
+function createVersionedExecute(target: any, { info, kind, prepared }: VersioningBuilderState) {
   return async (...args: any[]) => {
     if (kind === "insert") {
       return target.execute(...args);
     }
-    assertVersionedWhere(target.config?.where, info);
+    if (!prepared) {
+      assertVersionedWhere(target.config?.where, info);
+    }
     const result = await target.execute(...args);
     if (result?.[0]?.affectedRows === 0) {
       throw new OptimisticLockingError(info.tableName);
@@ -549,7 +583,31 @@ function createVersionedExecute(target: any, { info, kind }: VersioningBuilderSt
   };
 }
 
-const PROMISE_METHODS = new Set<string | symbol>(["then", "catch", "finally"]);
+/**
+ * then/catch/finally must run the checked execute, not the raw builder's own execution.
+ * Returns undefined for any other property, and for objects that cannot be executed
+ * (so they do not turn into thenables).
+ */
+function createVersionedPromiseMethod(
+  target: any,
+  state: VersioningBuilderState,
+  prop: string | symbol,
+) {
+  if (state.prepared || typeof target.execute !== "function") {
+    return undefined;
+  }
+  const run = () => createVersionedExecute(target, state)();
+  switch (prop) {
+    case "then":
+      return (onFulfilled?: any, onRejected?: any) => run().then(onFulfilled, onRejected);
+    case "catch":
+      return (onRejected?: any) => run().catch(onRejected);
+    case "finally":
+      return (onFinally?: any) => run().finally(onFinally);
+    default:
+      return undefined;
+  }
+}
 
 function isBuilder(value: any): boolean {
   return typeof value === "object" && value !== null && "execute" in value;
@@ -564,12 +622,20 @@ function createVersionedMethod(
 ) {
   const { info, kind } = state;
   const isWhere = prop === "where" && kind !== "insert";
+  const isPrepare = prop === "prepare" && kind !== "insert";
   return (...args: any[]) => {
     if (isWhere) {
       assertVersionedWhere(args[0], info);
     }
+    if (isPrepare) {
+      // a prepared query has no builder config any more: validate the where() now
+      assertVersionedWhere(target.config?.where, info);
+    }
     const result = method.apply(target, transformVersioningArgs(info, kind, prop, args));
-    return isBuilder(result) ? wrapVersioningBuilder(result, state) : result;
+    if (!isBuilder(result)) {
+      return result;
+    }
+    return wrapVersioningBuilder(result, isPrepare ? { ...state, prepared: true } : state);
   };
 }
 
@@ -582,10 +648,9 @@ function resolveVersionedMember(
   if (prop === "execute") {
     return createVersionedExecute(target, state);
   }
-  if (PROMISE_METHODS.has(prop)) {
-    // then/catch/finally must run the checked execute, not the raw builder's own execution
-    const execute = createVersionedExecute(target, state);
-    return (...args: any[]) => (execute() as any)[prop](...args);
+  const promiseMethod = createVersionedPromiseMethod(target, state, prop);
+  if (promiseMethod) {
+    return promiseMethod;
   }
   const value = Reflect.get(target, prop, receiver);
   return typeof value === "function" ? createVersionedMethod(target, value, prop, state) : value;

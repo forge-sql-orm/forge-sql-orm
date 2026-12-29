@@ -638,7 +638,7 @@ export interface VerioningModificationForgeSQL {
    * Inserts multiple records into the database.
    * If a version field is configured for the table, it is initialized automatically
    * (current date for `datetime` / `timestamp`, `1` for numeric fields); a value passed in the models is overwritten.
-   * With `updateIfExists`, the version is also advanced when an existing row is updated.
+   * With `updateIfExists`, an existing row takes the incoming values of the columns that every model supplies, and its version is advanced.
    * @template T - The type of the table schema
    * @param {T} schema - The entity schema
    * @param {InferInsertModel<T>[]} models - The list of entities to insert

@@ -444,12 +444,25 @@ describe("Versioning context (Drizzle-style optimistic locking)", () => {
       expect(params).toEqual([1, "Test", 1]);
     });
 
-    it("insert with updateIfExists collects the columns of all models in the batch", async () => {
+    it("insert with updateIfExists updates only the columns that every row supplies", async () => {
       await forgeSQL
         .modifyWithVersioning()
         .insert(testEntityVersion, [{ id: 1 }, { id: 2, name: "Second" }] as any, true);
+      const { query } = lastQuery();
+      // `name` is omitted by the first row: it would be overwritten with its default
+      expect(query).toContain("on duplicate key update `id` = values(`id`), `version` =");
+      expect(query).not.toContain("`name` = values");
+
+      await forgeSQL.modifyWithVersioning().insert(
+        testEntityVersion,
+        [
+          { id: 1, name: "First" },
+          { id: 2, name: "Second" },
+        ],
+        true,
+      );
       expect(lastQuery().query).toContain(
-        "on duplicate key update `id` = values(`id`), `name` = values(`name`), `version` =",
+        "`id` = values(`id`), `name` = values(`name`), `version` =",
       );
     });
 
@@ -696,6 +709,68 @@ describe("Versioning context (Drizzle-style optimistic locking)", () => {
         expect(query.split("`version` = ")).toHaveLength(3); // set + where: bumped exactly once
         expect(query).toContain("`version` = `test_entity_version`.`version` + 1");
       });
+    });
+
+    it("keeps the version check for prepared queries", async () => {
+      await forgeSQL.executeWithVersioningContext(async () => {
+        const prepared = (forgeSQL.update(testEntityVersion).set({ name: "x" }) as any)
+          .where(and(eq(testEntityVersion.id, 1), eq(testEntityVersion.version, 1)))
+          .prepare();
+        await prepared.execute();
+      });
+      expect(lastQuery().query).toContain("`version` = `test_entity_version`.`version` + 1");
+
+      noRowsAffected();
+      await expect(
+        forgeSQL.executeWithVersioningContext(async () => {
+          const prepared = (forgeSQL.delete(testEntityVersion) as any)
+            .where(and(eq(testEntityVersion.id, 1), eq(testEntityVersion.version, 1)))
+            .prepare();
+          await prepared.execute();
+        }),
+      ).rejects.toThrow("Optimistic locking failed");
+    });
+
+    it("rejects prepare() without a valid where()", async () => {
+      await expect(
+        forgeSQL.executeWithVersioningContext(async () => {
+          (forgeSQL.update(testEntityVersion).set({ name: "x" }) as any).prepare();
+        }),
+      ).rejects.toThrow("must be built only from AND-ed");
+    });
+
+    it("clears the cache for execute(), catch() and finally() like for await", async () => {
+      const clearTablesCache = vi.fn().mockResolvedValue(undefined);
+      const db = patchDbWithSelectAliased(drizzle(forgeDriver), {
+        additionalMetadata,
+        cacheImplementation: {
+          getQueryResultsFromCache: vi.fn().mockResolvedValue(undefined),
+          setQueryResult: vi.fn().mockResolvedValue(undefined),
+          clearTablesCache,
+          clearExpiredCache: vi.fn().mockResolvedValue(undefined),
+        },
+      }) as any;
+      const update = () =>
+        db.update(testEntityVersion).set({ name: "x" }).where(eq(testEntityVersion.id, 1));
+      await update().execute();
+      await update().catch(() => undefined);
+      await update().finally(() => undefined);
+      expect(clearTablesCache).toHaveBeenCalledTimes(3);
+    });
+
+    it("by-id update does not convert a large decimal version to a number", async () => {
+      // ForgeSQLORM is a singleton: reuse the metadata configured for test_entity_version
+      const bigTable = mysqlTable("test_entity_version", {
+        id: int().primaryKey(),
+        name: varchar({ length: 50 }),
+        version: decimal({ precision: 20, scale: 0 }).notNull(),
+      });
+      await forgeSQL
+        .modifyWithVersioning()
+        .updateById({ id: 1, name: "x", version: "9007199254740993" }, bigTable);
+      const { query, params } = lastQuery();
+      expect(query).toContain("`version` = `test_entity_version`.`version` + 1");
+      expect(params).toContain("9007199254740993");
     });
 
     it("rejects insert().select() for versioned tables", async () => {
