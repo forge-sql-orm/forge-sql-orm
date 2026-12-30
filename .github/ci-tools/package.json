@@ -5,7 +5,7 @@
   "description": "CLI tools used only by GitHub Actions workflows. Installed with `npm ci` from the lockfile so every version is pinned by hash. Not part of any published package.",
   "license": "MIT",
   "devDependencies": {
-    "@lizenz/checker": "0.0.2",
+    "@lizenz/checker": "1.0.0",
     "lcov-result-merger": "6.0.0"
   },
   "overrides": {
