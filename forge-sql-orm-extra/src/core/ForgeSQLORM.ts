@@ -6,6 +6,8 @@ import {
   MySqlRemotePreparedQueryHKT,
   MySqlRemoteQueryResultHKT,
 } from "drizzle-orm/mysql-proxy";
+import type { AnyMySqlSelectQueryBuilder } from "drizzle-orm/mysql-core";
+import type { MySqlSelectDynamic } from "drizzle-orm/mysql-core/query-builders/select.types";
 import { ForgeSqlOperationExt, ForgeSqlOrmOptionsExtra, RovoIntegration } from "./ForgeSQLExt";
 import { resolveForgeSqlOrmOptionsExtra } from "./resolveForgeSqlOrmOptionsExtra";
 import ForgeSQL, {
@@ -439,6 +441,10 @@ class ForgeSQLORMCacheImpl implements ForgeSqlOperationExt {
   /**
    * Retrieves the fetch operations instance.
    * @returns Fetch operations.
+   * @deprecated Use the top-level methods instead.
+   * - `fetch().executeQueryOnlyOne(query)` -> `forgeSQL.executeQueryOnlyOne(query)`
+   * - `fetch().executeRawSQL(sql, params)` -> `const [rows] = await forgeSQL.execute(sql\`...\`)`
+   * - `fetch().executeRawUpdateSQL(sql, params)` -> `const [result] = await forgeSQL.execute(sql\`...\`)`
    */
   fetch(): SchemaSqlForgeSql {
     return this.forgeSQLORM.fetch();
@@ -651,6 +657,22 @@ class ForgeSQLORMCacheImpl implements ForgeSqlOperationExt {
    */
   selectDistinctCacheableFrom<T extends MySqlTable>(table: T, cacheTTL?: number) {
     return this.drizzle.selectDistinctFromCacheable(table, cacheTTL);
+  }
+
+  /**
+   * Executes a Drizzle select query and returns exactly one row.
+   * Unlike `.limit(1)`, this fails fast when the query matches more than one record.
+   *
+   * @param query - The Drizzle select query to execute
+   * @returns The single row, or `undefined` when the query returns no rows
+   * @throws {Error} If more than one record is returned
+   */
+  executeQueryOnlyOne<T extends MySqlSelectDynamic<AnyMySqlSelectQueryBuilder>>(
+    query: T,
+  ): Promise<
+    Awaited<T> extends unknown[] ? Awaited<T>[number] | undefined : Awaited<T> | undefined
+  > {
+    return this.forgeSQLORM.executeQueryOnlyOne(query);
   }
 
   /**
@@ -1243,6 +1265,10 @@ class ForgeSQLORMExt implements ForgeSqlOperationExt {
   /**
    * Proxies the `fetch` method from `ForgeSQLORMImpl`.
    * @returns Fetch operations.
+   * @deprecated Use the top-level methods instead.
+   * - `fetch().executeQueryOnlyOne(query)` -> `forgeSQL.executeQueryOnlyOne(query)`
+   * - `fetch().executeRawSQL(sql, params)` -> `const [rows] = await forgeSQL.execute(sql\`...\`)`
+   * - `fetch().executeRawUpdateSQL(sql, params)` -> `const [result] = await forgeSQL.execute(sql\`...\`)`
    */
   fetch(): SchemaSqlForgeSql {
     return this.ormInstance.fetch();
@@ -1263,6 +1289,22 @@ class ForgeSQLORMExt implements ForgeSqlOperationExt {
    */
   getDrizzleQueryBuilder() {
     return this.ormInstance.getDrizzleQueryBuilder();
+  }
+
+  /**
+   * Executes a Drizzle select query and returns exactly one row.
+   * Unlike `.limit(1)`, this fails fast when the query matches more than one record.
+   *
+   * @param query - The Drizzle select query to execute
+   * @returns The single row, or `undefined` when the query returns no rows
+   * @throws {Error} If more than one record is returned
+   */
+  executeQueryOnlyOne<T extends MySqlSelectDynamic<AnyMySqlSelectQueryBuilder>>(
+    query: T,
+  ): Promise<
+    Awaited<T> extends unknown[] ? Awaited<T>[number] | undefined : Awaited<T> | undefined
+  > {
+    return this.ormInstance.executeQueryOnlyOne(query);
   }
 
   /**
