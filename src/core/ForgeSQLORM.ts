@@ -12,8 +12,12 @@ import {
 import { ForgeSQLSelectOperations } from "./ForgeSQLSelectOperations";
 import { drizzle, MySqlRemoteDatabase, MySqlRemoteQueryResultHKT } from "drizzle-orm/mysql-proxy";
 import { createForgeDriverProxy } from "../utils/forgeDriverProxy";
-import type { SelectedFields } from "drizzle-orm/mysql-core/query-builders/select.types";
+import type {
+  MySqlSelectDynamic,
+  SelectedFields,
+} from "drizzle-orm/mysql-core/query-builders/select.types";
 import {
+  AnyMySqlSelectQueryBuilder,
   MySqlAsyncDeleteBase,
   MySqlAsyncInsertHKT,
   MySqlAsyncSelectBuilder,
@@ -32,6 +36,7 @@ import {
   localCacheApplicationContext,
   getErrorMessage,
   getLastestMetadata,
+  getOnlyOneRow,
   metadataQueryContext,
   MetadataQueryOptions,
   normalizeSqlForLoggingRegex,
@@ -77,14 +82,18 @@ class ForgeSQLORMImpl implements ForgeSqlOperation {
         console.debug("Initializing ForgeSQLORM...");
       }
       // Initialize Drizzle instance with our custom driver
-      const proxiedDriver = createForgeDriverProxy(this, newOptions.logRawSqlQuery);
+      const proxiedDriver = createForgeDriverProxy(
+        this,
+        newOptions.logRawSqlQuery,
+        newOptions.queryTimeoutMs,
+      );
       this.drizzle = patchDbWithSelectAliased(
         drizzle(proxiedDriver, { logger: newOptions.logRawSqlQuery }),
         newOptions,
       );
       this.crudOperations = new ForgeSQLCrudOperations(this, newOptions);
-      this.fetchOperations = new ForgeSQLSelectOperations(newOptions);
-      this.analyzeOperations = new ForgeSQLAnalyseOperation(this);
+      this.fetchOperations = new ForgeSQLSelectOperations(newOptions, this);
+      this.analyzeOperations = new ForgeSQLAnalyseOperation(newOptions);
     } catch (error) {
       // eslint-disable-next-line no-console
       console.error("ForgeSQLORM initialization failed:", error);
@@ -357,6 +366,10 @@ class ForgeSQLORMImpl implements ForgeSqlOperation {
   /**
    * Retrieves the fetch operations instance.
    * @returns Fetch operations.
+   * @deprecated Use the top-level methods instead; see {@link SchemaSqlForgeSql} for why.
+   * - `fetch().executeQueryOnlyOne(query)` -> `forgeSQL.executeQueryOnlyOne(query)`
+   * - `fetch().executeRawSQL(sql, params)` -> `const [rows] = await forgeSQL.execute(sql\`...\`)`
+   * - `fetch().executeRawUpdateSQL(sql, params)` -> `const [result] = await forgeSQL.execute(sql\`...\`)`
    */
   fetch(): SchemaSqlForgeSql {
     return this.fetchOperations;
@@ -466,6 +479,30 @@ class ForgeSQLORMImpl implements ForgeSqlOperation {
    */
   selectDistinctFrom<T extends MySqlTable>(table: T) {
     return this.drizzle.selectDistinctFrom(table);
+  }
+
+  /**
+   * Executes a Drizzle select query and returns exactly one row.
+   * Unlike `.limit(1)`, this fails fast when the query matches more than one record.
+   *
+   * @param query - The Drizzle select query to execute
+   * @returns The single row, or `undefined` when the query returns no rows
+   * @throws {Error} If more than one record is returned
+   * @example
+   * ```typescript
+   * const user = await forgeSQL.executeQueryOnlyOne(
+   *   forgeSQL.selectFrom(users).where(eq(users.id, 1)),
+   * );
+   * ```
+   */
+  async executeQueryOnlyOne<T extends MySqlSelectDynamic<AnyMySqlSelectQueryBuilder>>(
+    query: T,
+  ): Promise<
+    Awaited<T> extends unknown[] ? Awaited<T>[number] | undefined : Awaited<T> | undefined
+  > {
+    return getOnlyOneRow((await query) as unknown[]) as Awaited<T> extends unknown[]
+      ? Awaited<T>[number] | undefined
+      : Awaited<T> | undefined;
   }
 
   /**
@@ -912,6 +949,10 @@ class ForgeSQLORM implements ForgeSqlOperation {
   /**
    * Proxies the `fetch` method from `ForgeSQLORMImpl`.
    * @returns Fetch operations.
+   * @deprecated Use the top-level methods instead; see {@link SchemaSqlForgeSql} for why.
+   * - `fetch().executeQueryOnlyOne(query)` -> `forgeSQL.executeQueryOnlyOne(query)`
+   * - `fetch().executeRawSQL(sql, params)` -> `const [rows] = await forgeSQL.execute(sql\`...\`)`
+   * - `fetch().executeRawUpdateSQL(sql, params)` -> `const [result] = await forgeSQL.execute(sql\`...\`)`
    */
   fetch(): SchemaSqlForgeSql {
     return this.ormInstance.fetch();
@@ -932,6 +973,28 @@ class ForgeSQLORM implements ForgeSqlOperation {
    */
   getDrizzleQueryBuilder() {
     return this.ormInstance.getDrizzleQueryBuilder();
+  }
+
+  /**
+   * Executes a Drizzle select query and returns exactly one row.
+   * Unlike `.limit(1)`, this fails fast when the query matches more than one record.
+   *
+   * @param query - The Drizzle select query to execute
+   * @returns The single row, or `undefined` when the query returns no rows
+   * @throws {Error} If more than one record is returned
+   * @example
+   * ```typescript
+   * const user = await forgeSQL.executeQueryOnlyOne(
+   *   forgeSQL.selectFrom(users).where(eq(users.id, 1)),
+   * );
+   * ```
+   */
+  executeQueryOnlyOne<T extends MySqlSelectDynamic<AnyMySqlSelectQueryBuilder>>(
+    query: T,
+  ): Promise<
+    Awaited<T> extends unknown[] ? Awaited<T>[number] | undefined : Awaited<T> | undefined
+  > {
+    return this.ormInstance.executeQueryOnlyOne(query);
   }
 
   /**

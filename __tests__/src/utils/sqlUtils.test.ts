@@ -16,6 +16,8 @@ import {
   handleErrorsWithPlan,
   slowQueryPerHours,
   checkProductionEnvironment,
+  getOnlyOneRow,
+  isReadOnlyQuery,
 } from "../../../src";
 import { DateTime, Settings } from "luxon";
 import { int, mysqlTable, varchar, text, primaryKey } from "drizzle-orm/mysql-core";
@@ -1058,5 +1060,48 @@ describe("transformValue", () => {
         "testFunction is allowed only in DEVELOPMENT and STAGING environments (current: unknown)",
       );
     });
+  });
+});
+
+describe("getOnlyOneRow", () => {
+  it("returns undefined for an empty result", () => {
+    expect(getOnlyOneRow([])).toBeUndefined();
+  });
+
+  it("returns the single row", () => {
+    expect(getOnlyOneRow([{ id: 1 }])).toEqual({ id: 1 });
+  });
+
+  it("throws when more than one row is present", () => {
+    expect(() => getOnlyOneRow([1, 2])).toThrow("Expected 1 record but returned 2");
+  });
+});
+
+describe("isReadOnlyQuery", () => {
+  it.each([
+    "SELECT * FROM users",
+    "  select 1",
+    "(SELECT 1) UNION (SELECT 2)",
+    "SELECT insert111, updated_at FROM t",
+    "SELECT REPLACE(name, 'a', 'b') FROM t",
+    "WITH a AS (SELECT 1) SELECT * FROM a",
+    "  with a as (select 1) select insert111, updated_at from a",
+  ])("accepts %s", (query) => {
+    expect(isReadOnlyQuery(query)).toBe(true);
+  });
+
+  it.each([
+    "INSERT INTO users VALUES (1)",
+    "UPDATE users SET a = 1",
+    "DELETE FROM users",
+    "REPLACE INTO users VALUES (1)",
+    "WITH a AS (SELECT 1) DELETE FROM users WHERE id IN (SELECT * FROM a)",
+    "WITH a AS (SELECT 1) UPDATE users SET x = 1 WHERE id IN (SELECT * FROM a)",
+    "WITH a AS (SELECT 1) INSERT INTO t SELECT * FROM a",
+    "-- comment\nUPDATE users SET a = 1",
+    "DROP TABLE users",
+    "",
+  ])("rejects %s", (query) => {
+    expect(isReadOnlyQuery(query)).toBe(false);
   });
 });

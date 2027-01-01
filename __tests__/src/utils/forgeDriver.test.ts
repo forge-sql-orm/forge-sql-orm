@@ -4,6 +4,11 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import {
   forgeDriver,
+  executeRawSqlWithoutMetadata,
+  executeRawUpdateSqlWithoutMetadata,
+  resolveQueryTimeoutMs,
+  MAX_QUERY_TIMEOUT_MS,
+  DEFAULT_QUERY_TIMEOUT_MS,
   isUpdateQueryResponse,
   ForgeSQLMetadata,
 } from "../../../src/utils/forgeDriver";
@@ -548,5 +553,150 @@ describe("forgeDriver", () => {
 
       expect(result).toEqual({ rows: [] });
     });
+  });
+});
+
+describe("executeRawSqlWithoutMetadata", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockBindParams.mockReturnThis();
+    mockSqlPrepare.mockReturnValue(createMockSqlStatement());
+  });
+
+  it("binds params natively and returns rows without saving metadata", async () => {
+    mockExecute.mockResolvedValue({ rows: [{ id: 1 }], metadata: {} });
+
+    const rows = await executeRawSqlWithoutMetadata("SELECT * FROM t WHERE a = ? AND b = ?", [
+      1,
+      "x",
+    ]);
+
+    expect(mockSqlPrepare).toHaveBeenCalledWith("SELECT * FROM t WHERE a = ? AND b = ?");
+    expect(mockBindParams).toHaveBeenCalledWith(1, "x");
+    expect(rows).toEqual([{ id: 1 }]);
+    expect(mockSaveMetaDataToContext).not.toHaveBeenCalled();
+  });
+
+  it("does not bind when there are no params", async () => {
+    mockExecute.mockResolvedValue({ rows: [] });
+
+    await expect(executeRawSqlWithoutMetadata("SELECT 1")).resolves.toEqual([]);
+    expect(mockBindParams).not.toHaveBeenCalled();
+  });
+});
+
+describe("executeRawUpdateSqlWithoutMetadata", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockBindParams.mockReturnThis();
+    mockSqlPrepare.mockReturnValue(createMockSqlStatement());
+  });
+
+  it("binds params natively and returns the update response without saving metadata", async () => {
+    const response = { affectedRows: 1, insertId: 0 };
+    mockExecute.mockResolvedValue({ rows: response });
+
+    const result = await executeRawUpdateSqlWithoutMetadata("UPDATE t SET a = ? WHERE id = ?", [
+      "x",
+      1,
+    ]);
+
+    expect(mockBindParams).toHaveBeenCalledWith("x", 1);
+    expect(result).toEqual(response);
+    expect(mockSaveMetaDataToContext).not.toHaveBeenCalled();
+  });
+});
+
+describe("raw SQL logging without metadata", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockBindParams.mockReturnThis();
+    mockSqlPrepare.mockReturnValue(createMockSqlStatement());
+    mockExecute.mockResolvedValue({ rows: [] });
+  });
+
+  it("logs only the SQL text, never the params, when logRawSqlQuery is true", async () => {
+    const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
+    await executeRawSqlWithoutMetadata("SELECT * FROM t WHERE a = ?", ["secret"], true);
+    await executeRawUpdateSqlWithoutMetadata("UPDATE t SET a = ?", ["secret"], true);
+
+    expect(debug).toHaveBeenCalledWith("Executing with SQL SELECT * FROM t WHERE a = ?");
+    expect(debug).toHaveBeenCalledWith("Executing Update with SQL UPDATE t SET a = ?");
+    expect(JSON.stringify(debug.mock.calls)).not.toContain("secret");
+    debug.mockRestore();
+  });
+
+  it("does not log when logRawSqlQuery is not set", async () => {
+    const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
+    await executeRawSqlWithoutMetadata("SELECT 1");
+    await executeRawUpdateSqlWithoutMetadata("UPDATE t SET a = 1");
+
+    expect(debug).not.toHaveBeenCalled();
+    debug.mockRestore();
+  });
+});
+
+describe("queryTimeoutMs", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetOperationType.mockResolvedValue("DML");
+    mockBindParams.mockReturnThis();
+    mockSqlPrepare.mockReturnValue(createMockSqlStatement());
+    mockWithTimeout.mockImplementation(async (promise) => promise);
+    mockExecute.mockResolvedValue({ rows: [], metadata: {} });
+  });
+
+  it("uses the 10 second default", async () => {
+    await forgeDriver("SELECT 1", [], "all");
+
+    expect(DEFAULT_QUERY_TIMEOUT_MS).toBe(10000);
+    expect(mockWithTimeout).toHaveBeenCalledWith(expect.anything(), expect.any(String), 10000);
+  });
+
+  it("uses a custom timeout and reports it in the message", async () => {
+    await forgeDriver("UPDATE t SET a = 1", [], "execute", 30000);
+
+    expect(mockWithTimeout).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.stringContaining("within 30000ms (30 seconds)"),
+      30000,
+    );
+  });
+
+  it("caps an oversized timeout to the largest timer delay", async () => {
+    await forgeDriver("SELECT 1", [], "all", 2147483648);
+
+    expect(MAX_QUERY_TIMEOUT_MS).toBe(2147483647);
+    expect(mockWithTimeout).toHaveBeenCalledWith(expect.anything(), expect.any(String), 2147483647);
+  });
+
+  it("does not apply a driver timeout when it is 0", async () => {
+    await forgeDriver("SELECT 1", [], "all", 0);
+    await forgeDriver("UPDATE t SET a = 1", [], "execute", 0);
+
+    expect(mockWithTimeout).not.toHaveBeenCalled();
+    expect(mockExecute).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not apply a driver timeout to DDL when it is 0", async () => {
+    mockGetOperationType.mockResolvedValue("DDL");
+
+    await forgeDriver("CREATE TABLE t (id INT)", [], "all", 0);
+
+    expect(mockWithTimeout).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [undefined, 10000],
+    [0, 0],
+    [2500, 2500],
+    [-1, 10000],
+    [Number.NaN, 10000],
+    [Number.POSITIVE_INFINITY, 10000],
+    [2147483647, 2147483647],
+    [2147483648, 2147483647],
+    [Number.MAX_SAFE_INTEGER, 2147483647],
+  ])("resolveQueryTimeoutMs(%s) = %s", (input, expected) => {
+    expect(resolveQueryTimeoutMs(input)).toBe(expected);
   });
 });

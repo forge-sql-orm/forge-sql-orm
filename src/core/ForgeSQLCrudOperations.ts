@@ -513,7 +513,7 @@ export class ForgeSQLCrudOperations implements VerioningModificationForgeSQL {
       .from(schema)
       .where(eq(primaryKeyColumn, primaryKeyValues[primaryKeyName]));
 
-    const model = await this.forgeOperations.fetch().executeQueryOnlyOne(resultQuery);
+    const model = await this.forgeOperations.executeQueryOnlyOne(resultQuery);
 
     if (!model) {
       throw new Error(`Record not found in table ${schema}`);

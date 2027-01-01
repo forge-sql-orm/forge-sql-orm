@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 import { MySqlRemoteDatabase, MySqlRemoteQueryResultHKT } from "drizzle-orm/mysql-proxy";
+import type { AnyMySqlSelectQueryBuilder } from "drizzle-orm/mysql-core";
+import type { MySqlSelectDynamic } from "drizzle-orm/mysql-core/query-builders/select.types";
 import { ForgeSqlOperationExt, ForgeSqlOrmOptionsExtra, RovoIntegration } from "./ForgeSQLExt";
 import { resolveForgeSqlOrmOptionsExtra } from "./resolveForgeSqlOrmOptionsExtra";
 import ForgeSQL, {
@@ -437,6 +439,10 @@ class ForgeSQLORMCacheImpl implements ForgeSqlOperationExt {
   /**
    * Retrieves the fetch operations instance.
    * @returns Fetch operations.
+   * @deprecated Use the top-level methods instead.
+   * - `fetch().executeQueryOnlyOne(query)` -> `forgeSQL.executeQueryOnlyOne(query)`
+   * - `fetch().executeRawSQL(sql, params)` -> `const [rows] = await forgeSQL.execute(sql\`...\`)`
+   * - `fetch().executeRawUpdateSQL(sql, params)` -> `const [result] = await forgeSQL.execute(sql\`...\`)`
    */
   fetch(): SchemaSqlForgeSql {
     return this.forgeSQLORM.fetch();
@@ -652,6 +658,22 @@ class ForgeSQLORMCacheImpl implements ForgeSqlOperationExt {
   }
 
   /**
+   * Executes a Drizzle select query and returns exactly one row.
+   * Unlike `.limit(1)`, this fails fast when the query matches more than one record.
+   *
+   * @param query - The Drizzle select query to execute
+   * @returns The single row, or `undefined` when the query returns no rows
+   * @throws {Error} If more than one record is returned
+   */
+  executeQueryOnlyOne<T extends MySqlSelectDynamic<AnyMySqlSelectQueryBuilder>>(
+    query: T,
+  ): Promise<
+    Awaited<T> extends unknown[] ? Awaited<T>[number] | undefined : Awaited<T> | undefined
+  > {
+    return this.forgeSQLORM.executeQueryOnlyOne(query);
+  }
+
+  /**
    * Executes a raw SQL query with local cache support.
    * This method provides local caching for raw SQL queries within the current invocation context.
    * Results are cached locally and will be returned from cache on subsequent identical queries.
@@ -773,6 +795,7 @@ class ForgeSQLORMCacheImpl implements ForgeSqlOperationExt {
    * @param query - The SQL query to execute (SQLWrapper or string)
    * @param cacheTtl - Optional cache TTL override (defaults to global cache TTL)
    * @returns Promise with query results
+   * @throws {Error} If the query is not read-only (`SELECT`, or `WITH` without `INSERT`/`UPDATE`/`DELETE`); use `execute()` for other statements
    * @example
    * ```typescript
    * // Using SQLWrapper with custom TTL
@@ -1241,6 +1264,10 @@ class ForgeSQLORMExt implements ForgeSqlOperationExt {
   /**
    * Proxies the `fetch` method from `ForgeSQLORMImpl`.
    * @returns Fetch operations.
+   * @deprecated Use the top-level methods instead.
+   * - `fetch().executeQueryOnlyOne(query)` -> `forgeSQL.executeQueryOnlyOne(query)`
+   * - `fetch().executeRawSQL(sql, params)` -> `const [rows] = await forgeSQL.execute(sql\`...\`)`
+   * - `fetch().executeRawUpdateSQL(sql, params)` -> `const [result] = await forgeSQL.execute(sql\`...\`)`
    */
   fetch(): SchemaSqlForgeSql {
     return this.ormInstance.fetch();
@@ -1261,6 +1288,22 @@ class ForgeSQLORMExt implements ForgeSqlOperationExt {
    */
   getDrizzleQueryBuilder() {
     return this.ormInstance.getDrizzleQueryBuilder();
+  }
+
+  /**
+   * Executes a Drizzle select query and returns exactly one row.
+   * Unlike `.limit(1)`, this fails fast when the query matches more than one record.
+   *
+   * @param query - The Drizzle select query to execute
+   * @returns The single row, or `undefined` when the query returns no rows
+   * @throws {Error} If more than one record is returned
+   */
+  executeQueryOnlyOne<T extends MySqlSelectDynamic<AnyMySqlSelectQueryBuilder>>(
+    query: T,
+  ): Promise<
+    Awaited<T> extends unknown[] ? Awaited<T>[number] | undefined : Awaited<T> | undefined
+  > {
+    return this.ormInstance.executeQueryOnlyOne(query);
   }
 
   /**
@@ -1387,6 +1430,7 @@ class ForgeSQLORMExt implements ForgeSqlOperationExt {
    * @param query - The SQL query to execute (SQLWrapper or string)
    * @param cacheTtl - Optional cache TTL override (defaults to global cache TTL)
    * @returns Promise with query results
+   * @throws {Error} If the query is not read-only (`SELECT`, or `WITH` without `INSERT`/`UPDATE`/`DELETE`); use `execute()` for other statements
    * @example
    * ```typescript
    * // Using SQLWrapper with custom TTL

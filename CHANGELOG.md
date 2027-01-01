@@ -6,23 +6,50 @@ preserved verbatim. The project follows [Semantic Versioning](https://semver.org
 
 > See also: [GitHub Releases](https://github.com/forge-sql-orm/forge-sql-orm/releases).
 
-## [2.2.10] - NEXT_RELEASE
+## [2.3.1] - NEXT_RELEASE
+
+📦 Dependency Updates
+
+Updated npm dependencies to their latest versions to improve compatibility, security, and overall maintenance stability.
+
+## [2.3.0] - 01.01.2027
 
 🔒 Security
 
-- The environment check of the development-only web triggers (`fetchSchemaWebTrigger`, `dropSchemaMigrations`, `dropTableSchemaMigrations`) is stricter: they now work only in the `DEVELOPMENT` and `STAGING` environments. Before, only `PRODUCTION` was blocked. In any other environment, or if the environment is unknown, they return HTTP 500. Do not rely on this check in production: use the drop triggers in development builds only.
+- Development-only web triggers (`fetchSchemaWebTrigger`, `dropSchemaMigrations`, `dropTableSchemaMigrations`) now work only in `DEVELOPMENT` and `STAGING`. In any other environment they return HTTP 500.
+- The scheduled dependency autoupdate (`autoupdate.sh`) now installs with `npm i --ignore-scripts`, so install scripts of newly published dependencies do not run in that job. No change to the published packages.
+
+⚠️ Deprecated
+
+- `forgeSQL.fetch()` (`executeQueryOnlyOne`, `executeRawSQL`, `executeRawUpdateSQL`) is deprecated: it calls `@forge/sql` directly and bypasses the driver's observability. Use the new `forgeSQL.executeQueryOnlyOne(query)` and `forgeSQL.execute(sql\`...\`)` instead.
+
+✨ New features
+
+- New option `queryTimeoutMs` (default `10000`): how long the driver waits for a Forge SQL query before failing it. `0` disables the driver timeout: a query that completes normally returns as usual, while one that stays pending ends only when Atlassian Forge SQL closes the connection or a platform timeout fires. A timeout does not cancel the running query, so a timed-out write may still be applied, and the library never retries queries.
+- New `forgeSQL.executeQueryOnlyOne(query)`: returns the only row of a select (or `undefined`) and throws if more than one row is returned.
+
+🐛 Bug fixes
+
+- `execute()` (and `executeCacheable()` in **forge-sql-orm-extra**) now caches only read-only queries (`SELECT`, or `WITH` without `INSERT`/`UPDATE`/`DELETE`). Before, inside `executeWithLocalContext()` a repeated write such as `UPDATE counters SET n = n + 1` was served from the local cache and ran only once. Writes, DDL and other statements always run against the database and clear the local cache, so a read that follows a finished raw write is not served from a stale entry. This is best effort: a write that timed out on the driver side may still be applied later, and a read that was already in flight can cache its result after the clear, so a stale entry can survive until the invocation ends. `executeCacheable()` (global cache) accepts only read-only queries and throws for anything else.
+- The query plan printer (`executeWithMetadata` with `showSlowestPlans`) no longer runs `EXPLAIN ANALYZE` for `INSERT`, `UPDATE` and `DELETE`. `EXPLAIN ANALYZE` executes the statement, so a captured write could be applied a second time. For such statements it prints a plain `EXPLAIN` plan, which does not execute them. `analyze().explainAnalyze()` and `explainAnalyzeRaw()` now throw for statements that are not read-only (`SELECT`, or `WITH` without `INSERT`/`UPDATE`/`DELETE`); use `explain()` / `explainRaw()` for those.
 
 🔧 Changes
 
-- `fetchSchemaWebTrigger` no longer uses `SHOW CREATE TABLE`, which Forge SQL rejects with `SQL_POLICY_VIOLATION`. The `CREATE TABLE` statements are now built from `INFORMATION_SCHEMA` (columns, primary key, indexes and foreign keys) with Drizzle queries. New Drizzle models `informationSchemaColumns`, `informationSchemaStatistics`, `informationSchemaKeyColumnUsage` and `informationSchemaReferentialConstraints` are added to `SystemTables`. Table options and column-level collation (charset, collation) are not included, and indexes with an expression are skipped.
-- Release workflow: the `npm publish --provenance` command now runs as its own workflow step (the packing and SBOM generation moved to `scripts/ci/pack-package.sh`, which no longer publishes). Behavior is unchanged (same tarball, same provenance, still idempotent on re-runs); the explicit step lets OpenSSF Scorecard's Packaging check recognize the npm publishing workflow. No runtime or published-package changes.
+- `fetchSchemaWebTrigger` no longer uses `SHOW CREATE TABLE` (rejected by Forge SQL). It builds `CREATE TABLE` from `INFORMATION_SCHEMA` instead. Table options and column collation are not included, and expression indexes are skipped.
+- Release workflow: `npm publish --provenance` now runs as its own step. No change to the published package.
+
+📚 Documentation
+
+- New [`GOVERNANCE.md`](GOVERNANCE.md) (project members, roles and responsibilities), [`ARCHITECTURE.md`](ARCHITECTURE.md) (actors and data flows) and [`SECURITY_ASSESSMENT.md`](SECURITY_ASSESSMENT.md) (threat analysis).
+- `SECURITY.md` now states response times (acknowledgement within 7 days, fix or status update within 30 days) and where confirmed vulnerabilities are published.
+- `CONTRIBUTING.md` now describes the DCO certification for contributions and how dependencies are selected, obtained and tracked. The pull request template has a DCO checkbox.
 
 🧹 Examples
 
-- New example [`forge-sql-orm-example-webtriggers`](examples/forge-sql-orm-example-webtriggers): all web triggers as static web triggers (Runs on Atlassian), with a page that shows each trigger URL and the expected result for the current environment. `fetchSchemaWebTrigger` returns data, so it cannot be static: the example calls it from a resolver and shows the schema on the page. The example is built and deployed in CI and updated by `autoupdate.sh`.
-- `forge-sql-orm-example-nodenext-js`: the web trigger is now a static web trigger (`response.type: static`), so the example is eligible for Runs on Atlassian.
-- Added a Runs on Atlassian eligibility check (`examples/check-forge-eligibility.sh`) for every example in CI. If the check fails, the build fails too.
-- Renamed the example frontends' `vite.config.ts` to `vite.config.mts` (and updated their `prettier` scripts). The configs use ESM syntax (`import`, `import.meta.dirname`) but were loaded as CommonJS, which Vite 8 reports as unsupported by the upcoming `configLoader: 'native'` default; the `.mts` extension makes them proper ES modules without changing `"type"` in the example `package.json` files. No runtime or published-package changes.
+- New example [`forge-sql-orm-example-webtriggers`](examples/forge-sql-orm-example-webtriggers): static web triggers (Runs on Atlassian) with a page that shows each trigger and its expected result.
+- CI now checks Runs on Atlassian eligibility for every example (`examples/check-forge-eligibility.sh`).
+- `forge-sql-orm-example-ai` and `forge-sql-orm-example-backend-ai` no longer keep AI models and ONNX runtime files in git. Run `npm run models:download` to get them (see the example READMEs).
+- Renamed example frontends' `vite.config.ts` to `vite.config.mts`, because the configs use ESM syntax.
 
 📦 Dependency Updates
 
@@ -122,6 +149,7 @@ Thanks to @theghostwhoforks for contributing fixes that improve correctness and 
 - Fixed Forge driver row mapping to preserve query column order from metadata instead of relying on JavaScript object key order.
 
 The row mapping fix is especially important for Drizzle ORM integration, where result values are consumed positionally.
+
 📦 Dependency Updates
 
 Updated npm dependencies to their latest versions to improve compatibility, security, and overall maintenance stability.

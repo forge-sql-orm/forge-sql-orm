@@ -24,8 +24,8 @@ step "Updating dependencies (ncu -u)..."
 run ncu -u --dep prod,dev,peer,optional
 step "Removing node_modules and package-lock.json..."
 run rm -rf node_modules package-lock.json
-step "Installing dependencies (npm i)..."
-run npm i
+step "Installing dependencies (npm i --ignore-scripts)..."
+run npm i --ignore-scripts
 step "Running knip..."
 run npm run knip
 step "Running lint:fix..."
@@ -41,8 +41,8 @@ cd forge-sql-orm-cli
 run ncu -u --dep prod,dev,peer,optional
 step "Removing node_modules and package-lock.json..."
 run rm -rf node_modules package-lock.json
-step "Installing dependencies (npm i)..."
-run npm i
+step "Installing dependencies (npm i --ignore-scripts)..."
+run npm i --ignore-scripts
 step "Running knip..."
 run npm run knip
 step "Running lint:fix..."
@@ -57,8 +57,8 @@ cd forge-sql-orm-extra
 run ncu -u --dep prod,dev,peer,optional
 step "Removing node_modules and package-lock.json..."
 run rm -rf node_modules package-lock.json
-step "Installing dependencies (npm i)..."
-run npm i
+step "Installing dependencies (npm i --ignore-scripts)..."
+run npm i --ignore-scripts
 step "Running knip..."
 run npm run knip
 step "Building EXTRA..."
@@ -89,7 +89,7 @@ run rm -rf node_modules package-lock.json
 step "Updating dependencies (ncu)..."
 run ncu -u --dep prod,dev,peer,optional
 step "Installing dependencies..."
-run npm i
+run npm i --ignore-scripts
 step "Running knip..."
 run npm run knip
 step "Staging package files..."
@@ -100,7 +100,7 @@ run rm -rf node_modules # package-lock.json
 run ncu -u --dep prod,dev,peer,optional
 # run rm -rf package-lock.json
 step "Static UI: installing and knip..."
-run npm i
+run npm i --ignore-scripts
 run npm run knip
 step "Static UI: building..."
 run npm run build
@@ -115,7 +115,7 @@ run rm -rf node_modules package-lock.json
 step "Updating dependencies (ncu)..."
 run ncu -u --dep prod,dev,peer,optional
 step "Installing dependencies..."
-run npm i
+run npm i --ignore-scripts
 step "Running knip..."
 run npm run knip
 step "Staging package files..."
@@ -126,7 +126,7 @@ run rm -rf node_modules #  package-lock.json
 run ncu -u --dep prod,dev,peer,optional
 # run rm -rf package-lock.json
 step "Static UI: installing and knip..."
-run npm i
+run npm i --ignore-scripts
 run npm run knip
 step "Static UI: building..."
 run npm run build
@@ -141,7 +141,7 @@ run rm -rf node_modules package-lock.json
 step "Updating dependencies (ncu)..."
 run ncu -u --dep prod,dev,peer,optional
 step "Installing dependencies..."
-run npm i
+run npm i --ignore-scripts
 step "Running knip..."
 run npm run knip
 step "Staging package files..."
@@ -152,7 +152,7 @@ run rm -rf node_modules # package-lock.json
 run ncu -u --dep prod,dev,peer,optional
 # run rm -rf package-lock.json
 step "Static UI: installing and knip..."
-run npm i
+run npm i --ignore-scripts
 run npm run knip
 step "Static UI: building..."
 run npm run build
@@ -167,7 +167,7 @@ run rm -rf node_modules package-lock.json
 step "Updating dependencies (ncu)..."
 run ncu -u --dep prod,dev,peer,optional
 step "Installing dependencies..."
-run npm i
+run npm i --ignore-scripts
 step "Running knip..."
 run npm run knip
 step "Staging package files..."
@@ -178,7 +178,7 @@ run rm -rf node_modules # package-lock.json
 run ncu -u --dep prod,dev,peer,optional
 # run rm -rf package-lock.json
 step "Static UI: installing and knip..."
-run npm i
+run npm i --ignore-scripts
 run npm run knip
 step "Static UI: building..."
 run npm run build
@@ -193,7 +193,7 @@ run rm -rf node_modules package-lock.json
 step "Updating dependencies (ncu)..."
 run ncu -u --dep prod,dev,peer,optional
 step "Installing dependencies..."
-run npm i
+run npm i --ignore-scripts
 step "Running knip..."
 run npm run knip
 step "Staging package files..."
@@ -204,7 +204,7 @@ run rm -rf node_modules # package-lock.json
 run ncu -u --dep prod,dev,peer,optional
 # run rm -rf package-lock.json
 step "Static UI: installing and knip..."
-run npm i
+run npm i --ignore-scripts
 run npm run knip
 step "Static UI: building..."
 run npm run build
@@ -219,7 +219,7 @@ run rm -rf node_modules package-lock.json
 step "Updating dependencies (ncu)..."
 run ncu -u --dep prod,dev,peer,optional
 step "Installing dependencies..."
-run npm i
+run npm i --ignore-scripts
 step "Running knip..."
 run npm run knip
 step "Staging package files..."
@@ -230,7 +230,7 @@ run rm -rf node_modules # package-lock.json
 run ncu -u --dep prod,dev,peer,optional
 # run rm -rf package-lock.json
 step "Static UI: installing and knip..."
-run npm i
+run npm i --ignore-scripts
 run npm run knip
 step "Static UI: building..."
 run npm run build
@@ -245,7 +245,7 @@ run rm -rf node_modules package-lock.json
 step "Updating dependencies (ncu)..."
 run ncu -u --dep prod,dev,peer,optional
 step "Installing dependencies..."
-run npm i
+run npm i --ignore-scripts
 step "Running knip..."
 run npm run knip
 step "Staging package files..."
@@ -256,7 +256,7 @@ run rm -rf node_modules # package-lock.json
 run ncu -u --dep prod,dev,peer,optional
 # run rm -rf package-lock.json
 step "Static UI: installing and knip..."
-run npm i
+run npm i --ignore-scripts
 run npm run knip
 step "Static UI: building..."
 run npm run build
@@ -271,7 +271,7 @@ run rm -rf node_modules package-lock.json
 step "Updating dependencies (ncu)..."
 run ncu -u --dep prod,dev,peer,optional
 step "Installing dependencies..."
-run npm i
+run npm i --ignore-scripts
 step "Running knip..."
 run npm run knip
 step "Staging package files..."
@@ -282,7 +282,7 @@ run rm -rf node_modules #package-lock.json
 run ncu -u --dep prod,dev,peer,optional
 # run rm -rf package-lock.json
 step "Static UI: installing and knip..."
-run npm i
+run npm i --ignore-scripts
 run npm run knip
 step "Static UI: building..."
 run npm run build
@@ -297,7 +297,7 @@ run rm -rf node_modules package-lock.json
 step "Updating dependencies (ncu)..."
 run ncu -u --dep prod,dev,peer,optional
 step "Installing dependencies..."
-run npm i
+run npm i --ignore-scripts
 step "Running knip..."
 run npm run knip
 step "Staging package files..."
@@ -308,7 +308,7 @@ run rm -rf node_modules # package-lock.json
 run ncu -u --dep prod,dev,peer,optional
 # run rm -rf package-lock.json
 step "Static UI: installing and knip..."
-run npm i
+run npm i --ignore-scripts
 run npm run knip
 step "Static UI: building..."
 run npm run build
@@ -324,7 +324,7 @@ run rm -rf node_modules package-lock.json
 step "Updating dependencies (ncu)..."
 run ncu -u --dep prod,dev,peer,optional
 step "Installing dependencies..."
-run npm i
+run npm i --ignore-scripts
 step "Running knip..."
 run npm run knip
 step "Staging package files..."
@@ -335,7 +335,7 @@ run rm -rf node_modules # package-lock.json
 run ncu -u --dep prod,dev,peer,optional
 # run rm -rf package-lock.json
 step "Static UI: installing and knip..."
-run npm i
+run npm i --ignore-scripts
 run npm run knip
 step "Static UI: building..."
 run npm run build
@@ -350,7 +350,7 @@ run rm -rf node_modules package-lock.json
 step "Updating dependencies (ncu)..."
 run ncu -u --dep prod,dev,peer,optional
 step "Installing dependencies..."
-run npm i
+run npm i --ignore-scripts
 step "Running knip..."
 run npm run knip
 step "Staging package files..."
@@ -361,7 +361,7 @@ run rm -rf node_modules # package-lock.json
 run ncu -u --dep prod,dev,peer,optional
 # run rm -rf package-lock.json
 step "Static UI: installing and knip..."
-run npm i
+run npm i --ignore-scripts
 run npm run knip
 step "Static UI: building..."
 run npm run build
@@ -376,7 +376,7 @@ run rm -rf node_modules package-lock.json
 step "Updating dependencies (ncu)..."
 run ncu -u --dep prod,dev,peer,optional
 step "Installing dependencies..."
-run npm i
+run npm i --ignore-scripts
 step "Running knip..."
 run npm run knip
 step "Staging package files..."
@@ -387,7 +387,7 @@ run rm -rf node_modules # package-lock.json
 run ncu -u --dep prod,dev,peer,optional
 # run rm -rf package-lock.json
 step "Static UI: installing and knip..."
-run npm i
+run npm i --ignore-scripts
 run npm run knip
 step "Static UI: building..."
 run npm run build
@@ -402,7 +402,7 @@ run rm -rf node_modules package-lock.json
 step "Updating dependencies (ncu)..."
 run ncu -u --dep prod,dev,peer,optional
 step "Installing dependencies..."
-run npm i
+run npm i --ignore-scripts
 step "Running knip..."
 run npm run knip
 step "Staging package files..."
@@ -412,7 +412,7 @@ cd ai-lib
 run rm -rf node_modules package-lock.json
 run ncu -u --dep prod,dev,peer,optional
 step "AI-LIB: installing..."
-run npm i
+run npm i --ignore-scripts
 step "AI-LIB: building..."
 run npm run build:arm64
 step "Staging static build..."
@@ -423,7 +423,7 @@ run rm -rf node_modules # package-lock.json
 run ncu -u --dep prod,dev,peer,optional
 # run rm -rf package-lock.json
 step "Static UI: installing and knip..."
-run npm i
+run npm i --ignore-scripts
 run npm run knip
 step "Static UI: building..."
 run npm run build
@@ -438,7 +438,7 @@ run rm -rf node_modules # package-lock.json
 step "Updating dependencies (ncu)..."
 run ncu -u --dep prod,dev,peer,optional
 step "Installing dependencies..."
-run npm i
+run npm i --ignore-scripts
 step "Running knip..."
 run npm run knip
 step "Building (build:ci)..."
@@ -454,7 +454,7 @@ run rm -rf node_modules package-lock.json
 step "Updating dependencies (ncu)..."
 run ncu -u --dep prod,dev,peer,optional
 step "Installing dependencies..."
-run npm i
+run npm i --ignore-scripts
 step "Running knip..."
 run npm run knip
 step "Building (build:ci)..."
@@ -470,7 +470,7 @@ run rm -rf node_modules package-lock.json
 step "Updating dependencies (ncu)..."
 run ncu -u --dep prod,dev,peer,optional
 step "Installing dependencies..."
-run npm i
+run npm i --ignore-scripts
 step "Running knip..."
 run npm run knip
 step "Building (build:ci)..."
@@ -486,7 +486,7 @@ run rm -rf node_modules package-lock.json
 step "Updating dependencies (ncu)..."
 run ncu -u --dep prod,dev,peer,optional
 step "Installing dependencies..."
-run npm i
+run npm i --ignore-scripts
 step "Running knip..."
 run npm run knip
 step "Building (build:ci)..."

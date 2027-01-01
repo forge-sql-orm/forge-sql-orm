@@ -42,6 +42,8 @@ git clone https://github.com/forge-sql-orm/forge-sql-orm.git
 npm install
 ```
 
+**Optional: PlantUML.** Install [PlantUML](https://plantuml.com/) (`brew install plantuml` on macOS, which also needs Java; see the PlantUML site for other systems) only if you change a diagram. The diagram sources are `uml/*.puml` and the generated images are `img/*.png`. When a `.puml` file is part of a commit, the pre-commit hook renders it with `scripts/generate-uml.sh` and stages the PNG named after the source. Without `plantuml` installed that commit fails. Commits that do not touch `uml/*.puml` do not need it.
+
 ## Pre-commit Requirements
 
 Important: Simply running npm run test is NOT sufficient. Our pre-commit hook is strict and performs a full health check.
@@ -108,6 +110,27 @@ Please ensure that any new logic includes corresponding unit tests.
 2. Make sure you have run the Pre-commit Requirements listed above.
 3. Ensure strict coverage thresholds are met.
 4. Issue that pull request!
+
+## Legal: Right to Contribute (DCO)
+
+By submitting a pull request you certify the [Developer Certificate of Origin 1.1](https://developercertificate.org/): you wrote the contribution or otherwise have the right to submit it under the project's [MIT license](LICENSE), and you understand that the contribution and its authorship are public and recorded in git history.
+
+- You make this assertion by ticking the DCO checkbox in the [pull request template](.github/PULL_REQUEST_TEMPLATE.md). Pull requests where it is not ticked are not merged, except for the automated pull requests described below.
+- Adding a `Signed-off-by: Your Name <email>` trailer to your commits (`git commit -s`) is welcome but not required.
+- In addition, the [GitHub Terms of Service (section D.6)](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service#6-contributions-under-repository-license) state that contributions to a public repository are licensed under the repository's license.
+
+**Exception for automated pull requests.** Pull requests created by the project's own workflows (the dependency `autoupdate` workflows, the release workflow and the weekly snapshot jobs) and by Dependabot do not contain the template checkbox. They contain no third-party contributions: the content is generated from dependency metadata and from the maintainer's own scripts, and the workflows run under the maintainer's account (a token of the maintainer). By running or enabling these workflows, the maintainer certifies the DCO for them, and the changes are published under the project's MIT license. Dependency code itself is not contributed to the project and keeps its own license, which `npm run license:check` verifies.
+
+No Contributor License Agreement (CLA) is needed.
+
+## Dependencies
+
+How the project selects, obtains and tracks dependencies:
+
+- **Selection.** A new runtime dependency needs a clear need that Drizzle ORM, `@forge/sql` or the platform do not already cover. The license must be compatible with MIT, and `npm run license:check` (run in CI) fails the build on GPL/LGPL/AGPL/SSPL-style licenses. Lean bundles are a requirement (see [REQUIREMENTS.md](REQUIREMENTS.md), NFR-9 and NFR-11), and optional features go into `forge-sql-orm-extra`, not core.
+- **Obtaining.** Only from the npm registry, through `npm ci` against the committed `package-lock.json` (in the root and in each package). CI, the release workflow and the scheduled `autoupdate` script (`autoupdate.sh`) install with `--ignore-scripts`, so install scripts of dependencies do not run in them. **Exception:** when the GitHub Packages path is enabled (pull requests from the repository, not from forks or Dependabot), CI first publishes a temporary `ci.*` build of `forge-sql-orm` to GitHub Packages and then installs it into `forge-sql-orm-extra`, `forge-sql-orm-cli` and the examples with `npm install <package alias> --ignore-scripts` (`scripts/ci/gpr-publish.mjs`). Those tests therefore run against the pull request's own build from GitHub Packages, not against a version pinned in the lock file. The `ci.*` versions are deleted by a nightly job.
+- **Tracking.** Direct dependencies are declared in each `package.json`. `npm run knip` (run in CI) fails on unused or undeclared dependencies. Every release publishes an SPDX and a CycloneDX SBOM next to the signed package tarball (see [RELEASING.md](RELEASING.md)).
+- **Updating.** Dependency updates are applied automatically by the `autoupdate` workflows and merged by the `automerge` workflows only after the required status checks pass. Dependabot pull requests run the root package checks, but skip the GitHub Packages path and the checks that depend on it (extra package, CLI and example builds), so they do not pass the full gate that other pull requests do. GitHub Dependabot security updates and secret scanning are enabled for the repository. Known vulnerabilities in dependencies are fixed by upgrading, on a best-effort basis (see [SECURITY.md](SECURITY.md)).
 
 ## Pull Request Review Policy
 

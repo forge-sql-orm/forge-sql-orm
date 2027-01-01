@@ -3,31 +3,28 @@
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { ForgeSQLAnalyseOperation } from "../../../src/core/ForgeSQLAnalyseOperations";
-import { ForgeSqlOperation } from "../../../src/core/ForgeSQLQueryBuilder";
 import { testEntity } from "../../entities/TestEntity";
 import { testEntityJoin2 } from "../../entities/TestEntityJoin2";
 
 // Mock dependencies
-vi.mock("../../../src/core/ForgeSQLQueryBuilder", () => ({
-  ForgeSqlOperation: vi.fn(),
-}));
+const { prepare, bindParams, execute } = vi.hoisted(() => {
+  const execute = vi.fn();
+  const bindParams = vi.fn();
+  const prepare = vi.fn();
+  return { prepare, bindParams, execute };
+});
+vi.mock("@forge/sql", () => ({ sql: { prepare } }));
 
 describe("ForgeSQLAnalizeOperation", () => {
-  let forgeOperations: ForgeSqlOperation;
   let analyzeOperation: ForgeSQLAnalyseOperation;
 
   beforeEach(() => {
     // Reset mocks before each test
     vi.clearAllMocks();
+    bindParams.mockReturnThis();
+    prepare.mockReturnValue({ bindParams, execute });
 
-    // Setup mock ForgeSqlOperation
-    forgeOperations = {
-      fetch: vi.fn().mockReturnValue({
-        executeRawSQL: vi.fn(),
-      }),
-    } as unknown as ForgeSqlOperation;
-
-    analyzeOperation = new ForgeSQLAnalyseOperation(forgeOperations);
+    analyzeOperation = new ForgeSQLAnalyseOperation({});
   });
 
   describe("explainAnalyzeRaw", () => {
@@ -47,7 +44,7 @@ describe("ForgeSQLAnalizeOperation", () => {
         },
       ];
 
-      (forgeOperations.fetch().executeRawSQL as any).mockResolvedValue(mockResults);
+      execute.mockResolvedValue({ rows: mockResults });
 
       const result = await analyzeOperation.explainAnalyzeRaw("SELECT * FROM t1", []);
 
@@ -65,14 +62,12 @@ describe("ForgeSQLAnalizeOperation", () => {
         },
       ]);
 
-      expect(forgeOperations.fetch().executeRawSQL).toHaveBeenCalledWith(
-        "EXPLAIN ANALYZE SELECT * FROM t1",
-        [],
-      );
+      expect(prepare).toHaveBeenCalledWith("EXPLAIN ANALYZE SELECT * FROM t1");
+      expect(bindParams).not.toHaveBeenCalled();
     });
 
     it("should handle empty results", async () => {
-      (forgeOperations.fetch().executeRawSQL as any).mockResolvedValue([]);
+      execute.mockResolvedValue({ rows: [] });
 
       const result = await analyzeOperation.explainAnalyzeRaw("SELECT * FROM t1", []);
 
@@ -84,7 +79,7 @@ describe("ForgeSQLAnalizeOperation", () => {
     it("should execute EXPLAIN ANALYZE on a Drizzle query", async () => {
       const mockQuery = {
         toSQL: vi.fn().mockReturnValue({
-          sql: "SELECT * FROM t1",
+          sql: "SELECT * FROM t1 WHERE id = ?",
           params: ["param1"],
         }),
       };
@@ -116,15 +111,72 @@ describe("ForgeSQLAnalizeOperation", () => {
         },
       ];
 
-      (forgeOperations.fetch().executeRawSQL as any).mockResolvedValue(mockResults);
+      execute.mockResolvedValue({ rows: mockResults });
 
       const result = await analyzeOperation.explainAnalyze(mockQuery);
 
       expect(result).toEqual(realResults);
-      expect(forgeOperations.fetch().executeRawSQL).toHaveBeenCalledWith(
-        "EXPLAIN ANALYZE SELECT * FROM t1",
-        ["param1"],
+      expect(prepare).toHaveBeenCalledWith("EXPLAIN ANALYZE SELECT * FROM t1 WHERE id = ?");
+      expect(bindParams).toHaveBeenCalledWith("param1");
+    });
+  });
+
+  describe("raw SQL logging", () => {
+    it("logs the SQL text, without params, for every analysis query when logRawSqlQuery is enabled", async () => {
+      const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
+      execute.mockResolvedValue({ rows: [] });
+      const logged = new ForgeSQLAnalyseOperation({ logRawSqlQuery: true });
+
+      await logged.explainRaw("SELECT * FROM t1 WHERE id = ?", ["secret"]);
+      await logged.explainAnalyzeRaw("SELECT * FROM t1 WHERE id = ?", ["secret"]);
+      await logged.analyzeSlowQueries();
+      await logged.analyzeQueriesHistoryRaw(["t1"]);
+
+      const messages = debug.mock.calls.map((call) => String(call[0]));
+      expect(messages).toHaveLength(4);
+      expect(messages.every((m) => m.startsWith("Executing with SQL "))).toBe(true);
+      expect(messages.join("\n")).not.toContain("secret");
+      debug.mockRestore();
+    });
+
+    it("does not log when logRawSqlQuery is disabled", async () => {
+      const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
+      execute.mockResolvedValue({ rows: [] });
+
+      await analyzeOperation.explainRaw("SELECT 1", []);
+      await analyzeOperation.explainAnalyzeRaw("SELECT 1", []);
+
+      expect(debug).not.toHaveBeenCalled();
+      debug.mockRestore();
+    });
+  });
+
+  describe("explainAnalyzeRaw write protection", () => {
+    it.each([
+      "UPDATE t1 SET a = 1",
+      "DELETE FROM t1",
+      "INSERT INTO t1 VALUES (1)",
+      "WITH a AS (SELECT 1) DELETE FROM t1",
+    ])("rejects %s without executing it", async (query) => {
+      await expect(analyzeOperation.explainAnalyzeRaw(query, [])).rejects.toThrow(
+        "only for read-only queries",
       );
+      expect(prepare).not.toHaveBeenCalled();
+    });
+
+    it("rejects writes passed through explainAnalyze()", async () => {
+      await expect(
+        analyzeOperation.explainAnalyze({
+          toSQL: () => ({ sql: "UPDATE t1 SET a = ?", params: [1] }),
+        }),
+      ).rejects.toThrow("only for read-only queries");
+      expect(prepare).not.toHaveBeenCalled();
+    });
+
+    it("still allows explainRaw for writes (no execution)", async () => {
+      execute.mockResolvedValue({ rows: [] });
+      await analyzeOperation.explainRaw("UPDATE t1 SET a = 1", []);
+      expect(prepare).toHaveBeenCalledWith("EXPLAIN UPDATE t1 SET a = 1");
     });
   });
 
@@ -297,7 +349,7 @@ describe("ForgeSQLAnalizeOperation", () => {
         },
       ];
 
-      (forgeOperations.fetch().executeRawSQL as any).mockResolvedValue(mockRawQueries);
+      execute.mockResolvedValue({ rows: mockRawQueries });
 
       const result = await analyzeOperation.analyzeSlowQueries();
 
@@ -341,7 +393,7 @@ describe("ForgeSQLAnalizeOperation", () => {
         },
       ];
 
-      (forgeOperations.fetch().executeRawSQL as any).mockResolvedValue(mockResults);
+      execute.mockResolvedValue({ rows: mockResults });
 
       const result = await analyzeOperation.analyzeQueriesHistory([testEntity, testEntityJoin2]);
 
@@ -365,7 +417,7 @@ describe("ForgeSQLAnalizeOperation", () => {
         },
       ];
 
-      (forgeOperations.fetch().executeRawSQL as any).mockResolvedValue(mockResults);
+      execute.mockResolvedValue({ rows: mockResults });
 
       const result = await analyzeOperation.analyzeQueriesHistoryRaw(tables, fromDate, toDate);
 

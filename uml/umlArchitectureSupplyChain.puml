@@ -1,0 +1,36 @@
+@startuml
+!theme plain
+skinparam backgroundColor #FFFFFF
+skinparam componentStyle rectangle
+
+title Development-time and Supply-chain Flow in Forge-SQL-ORM
+
+actor "Contributor" as Contributor
+actor "Maintainer" as Maintainer
+actor "App developer" as Dev
+
+package "GitHub" {
+  component "Repository\n(protected master)" as GH
+  component "GitHub Actions CI\n(lint, knip, tests, coverage,\nlicense check)" as CI
+  component "Release workflow" as Release
+  component "GitHub Release" as GHR
+}
+
+component "Automated review tools\n(CodeRabbit, Codacy, SonarCloud, Qlty)" as Reviewers
+component "npm registry" as NPM
+component "forge-sql-orm-cli" as CLI
+database "MySQL / TiDB\n(development database)" as DB
+component "Drizzle entities\nand migrations" as Files
+
+Contributor --> GH : pull request
+GH --> CI : required checks
+Reviewers --> GH : review comments
+CI --> GH : merge to master
+Maintainer --> Release : manual dispatch
+Release --> NPM : npm publish --provenance
+Release --> GHR : tarballs, SBOMs,\nSHA256SUMS, Sigstore bundles
+Dev --> CLI : runs locally
+CLI --> DB : reads schema
+CLI --> Files : generates
+
+@enduml

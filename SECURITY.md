@@ -29,7 +29,7 @@ The following are **not** treated as vulnerabilities in this project:
 1. **Vulnerabilities in third-party dependencies**, such as `drizzle-orm`, `@forge/sql`, `@forge/api` and their transitive dependencies. Please report them to their maintainers (for example, the [Drizzle ORM](https://github.com/drizzle-team/drizzle-orm/security) project or [Atlassian](https://www.atlassian.com/trust/security/bug-bounty) for Forge packages). We keep our dependencies up to date and release an update once a fixed version is available, on a best-effort basis.
 
 2. **Misuse of raw or trusted-input APIs.** Developers are expected to use the parameterized query builder and `sql` template values of `drizzle-orm`. Passing untrusted input to the following is the responsibility of the application developer:
-   - raw SQL APIs such as `executeRawSQL`, `executeRawUpdateSQL` and the `EXPLAIN` / analysis helpers, which take a ready SQL string;
+   - raw SQL APIs such as `execute()` with string arguments, the deprecated `fetch().executeRawSQL` / `fetch().executeRawUpdateSQL` and the `EXPLAIN` / analysis helpers, which take a ready SQL string;
    - `sql.raw(...)` and helper arguments documented as trusted SQL fragments or keywords (for example `cast` / `convert` types and charsets, sequence names, raw vector expressions, date unit keywords, aliases);
    - SQL, identifiers or configuration built by string concatenation or interpolation in application code.
 
@@ -61,10 +61,22 @@ Neither a PoC nor a fix is strictly required: a clear description is enough for 
 
 ### Our Security Pledge
 
-1. **Response:** This project is maintained by a single person, so we cannot promise a strict SLA. We will do our best to acknowledge your report within a few days (usually within 48 hours), and will let you know if it takes longer, for example during holidays or time off.
+1. **Response:** We will acknowledge your report within **7 days**. This project is maintained by a single person, so if the maintainer is unavailable (for example during holidays or time off), we will tell you in advance where possible.
 2. **Investigation:** We will investigate the issue and keep you updated on the progress.
-3. **Fix:** Once the vulnerability is confirmed, we will release a patch as quickly as possible.
+3. **Fix:** Within **30 days** of your report we will either release a fix or send you a status update with the reason for the delay and an expected date. Once the vulnerability is confirmed, we will release a patch as quickly as possible.
 4. **Disclosure:** We will not disclose the issue publicly until a fix is available.
 5. **Credit:** With your consent, we will credit you in the release notes, CHANGELOG and the GitHub Security Advisory for a confirmed vulnerability. Let us know if you prefer to remain anonymous.
+
+## Disclosure of Vulnerabilities
+
+Confirmed vulnerabilities in the in-scope packages are published publicly once a fix is available, so that consumers can find out whether they are affected:
+
+- **GitHub Security Advisory** in this repository ([Security Advisories](https://github.com/forge-sql-orm/forge-sql-orm/security/advisories)). Each advisory lists the affected package and versions, the patched version, a description of the impact and how to tell whether you are affected, and mitigation or upgrade instructions. A CVE identifier is requested through GitHub for confirmed vulnerabilities.
+- **[CHANGELOG.md](CHANGELOG.md) and GitHub Release notes** of the fixed version, under the "🔒 Security" heading.
+- **npm deprecation notice** on affected versions when upgrading is the only mitigation.
+
+Status: no vulnerabilities have been reported or published for this project so far (the Security Advisories list is empty).
+
+The project's own threat analysis is in [SECURITY_ASSESSMENT.md](SECURITY_ASSESSMENT.md).
 
 Thank you for helping keep Forge SQL ORM safe!
