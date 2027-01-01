@@ -6,7 +6,7 @@ preserved verbatim. The project follows [Semantic Versioning](https://semver.org
 
 > See also: [GitHub Releases](https://github.com/forge-sql-orm/forge-sql-orm/releases).
 
-## [2.2.10] - NEXT_RELEASE
+## [2.3.0] - NEXT_RELEASE
 
 🔒 Security
 
@@ -19,7 +19,7 @@ preserved verbatim. The project follows [Semantic Versioning](https://semver.org
 
 ✨ New features
 
-- New option `queryTimeoutMs` (default `10000`): how long the driver waits for a Forge SQL query before failing it. `0` disables the driver timeout, so the query ends only when Atlassian Forge SQL closes the connection or a platform timeout fires. A timeout does not cancel the running query, so a timed-out write may still be committed, and the library never retries queries.
+- New option `queryTimeoutMs` (default `10000`): how long the driver waits for a Forge SQL query before failing it. `0` disables the driver timeout: a query that completes normally returns as usual, while one that stays pending ends only when Atlassian Forge SQL closes the connection or a platform timeout fires. A timeout does not cancel the running query, so a timed-out write may still be committed, and the library never retries queries.
 - New `forgeSQL.executeQueryOnlyOne(query)`: returns the only row of a select (or `undefined`) and throws if more than one row is returned.
 
 🐛 Bug fixes

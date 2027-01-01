@@ -16,8 +16,9 @@ export const DEFAULT_QUERY_TIMEOUT_MS = 10000;
 /**
  * Waits for a `@forge/sql` call, failing with a timeout error after `queryTimeoutMs`.
  *
- * `0` disables the driver-side timeout: the call is awaited as is, so it ends only when
- * Atlassian Forge SQL closes the connection, or when the resolver or another platform timeout fires.
+ * `0` disables the driver-side timeout: the call is awaited as is. A call that completes normally
+ * returns its result; one that stays pending ends only when Atlassian Forge SQL closes the
+ * connection, or when the resolver or another platform timeout fires.
  *
  * A timeout does not cancel the call that is already running, so the statement can still finish
  * on the database side. The outcome of a timed-out write is unknown, and the library does not retry it.

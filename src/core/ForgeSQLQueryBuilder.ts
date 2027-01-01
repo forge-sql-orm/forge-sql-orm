@@ -863,8 +863,9 @@ export interface ForgeSqlOrmOptions {
    * Defaults to `10000`. Forge SQL documents its own limit of about 5 seconds, so the default is a
    * safety net above it.
    *
-   * `0` disables the driver timeout: the query then ends only when Atlassian Forge SQL closes the
-   * connection, or when the resolver or another platform timeout fires. Values above `2147483647`
+   * `0` disables the driver timeout: a query that completes normally returns its result as usual,
+   * while one that stays pending ends only when Atlassian Forge SQL closes the connection, or when
+   * the resolver or another platform timeout fires. Values above `2147483647`
    * (the largest delay a timer supports, about 24.8 days) are capped to it. Invalid values
    * (negative, `NaN`, `Infinity`) fall back to the default.
    *
