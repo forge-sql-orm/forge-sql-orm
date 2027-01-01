@@ -24,7 +24,7 @@ describe("ForgeSQLAnalizeOperation", () => {
     bindParams.mockReturnThis();
     prepare.mockReturnValue({ bindParams, execute });
 
-    analyzeOperation = new ForgeSQLAnalyseOperation();
+    analyzeOperation = new ForgeSQLAnalyseOperation({});
   });
 
   describe("explainAnalyzeRaw", () => {

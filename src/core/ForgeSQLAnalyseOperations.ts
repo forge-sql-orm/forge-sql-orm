@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2025 Vasyl Zakharchenko
 // SPDX-License-Identifier: MIT
 
-import { SchemaAnalyzeForgeSql } from "./ForgeSQLQueryBuilder";
+import { ForgeSqlOrmOptions, SchemaAnalyzeForgeSql } from "./ForgeSQLQueryBuilder";
 import { Query } from "drizzle-orm";
 import {
   ClusterStatementRowCamelCase,
@@ -191,10 +191,14 @@ export interface ClusterStatementRow {
  * Provides methods for analyzing query performance, execution plans, and slow queries.
  */
 export class ForgeSQLAnalyseOperation implements SchemaAnalyzeForgeSql {
+  private readonly options: ForgeSqlOrmOptions;
+
   /**
    * Creates a new instance of ForgeSQLAnalizeOperation.
+   * @param {ForgeSqlOrmOptions} options - Configuration options for the ORM (`logRawSqlQuery` enables SQL logging)
    */
-  constructor() {
+  constructor(options: ForgeSqlOrmOptions) {
+    this.options = options;
     this.mapToCamelCaseClusterStatement = this.mapToCamelCaseClusterStatement.bind(this);
   }
 
@@ -405,11 +409,15 @@ export class ForgeSQLAnalyseOperation implements SchemaAnalyzeForgeSql {
    */
   //  CLUSTER_SLOW_QUERY STATISTICS
   async analyzeSlowQueries(): Promise<SlowQueryNormalized[]> {
-    const results = await executeRawSqlWithoutMetadata<SlowQueryRaw>(`
+    const results = await executeRawSqlWithoutMetadata<SlowQueryRaw>(
+      `
       SELECT *
       FROM information_schema.slow_query 
       ORDER BY time DESC
-    `);
+    `,
+      [],
+      this.options.logRawSqlQuery,
+    );
     return results.map((row) => this.normalizeSlowQuery(row));
   }
 
@@ -447,7 +455,11 @@ export class ForgeSQLAnalyseOperation implements SchemaAnalyzeForgeSql {
     toDate?: Date,
   ): Promise<ClusterStatementRowCamelCase[]> {
     const { query, params } = this.buildClusterStatementQuery(tables ?? [], fromDate, toDate);
-    const results = await executeRawSqlWithoutMetadata<ClusterStatementRow>(query, params);
+    const results = await executeRawSqlWithoutMetadata<ClusterStatementRow>(
+      query,
+      params,
+      this.options.logRawSqlQuery,
+    );
     return results.map((r) =>
       this.mapToCamelCaseClusterStatement(r as unknown as Record<string, unknown>),
     );

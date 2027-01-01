@@ -407,7 +407,7 @@ export interface QueryBuilderForgeSql {
    * @example
    * ```typescript
    * const user = await forgeSQL.executeQueryOnlyOne(
-   *   forgeSQL.select().from(users).where(eq(users.id, 1)),
+   *   forgeSQL.selectFrom(users).where(eq(users.id, 1)),
    * );
    * ```
    */
@@ -758,7 +758,7 @@ export interface SchemaAnalyzeForgeSql {
  * ```typescript
  * // executeQueryOnlyOne -> forgeSQL.executeQueryOnlyOne (same semantics: throws if >1 row)
  * const user = await forgeSQL.executeQueryOnlyOne(
- *   forgeSQL.select().from(users).where(eq(users.id, 1)),
+ *   forgeSQL.selectFrom(users).where(eq(users.id, 1)),
  * );
  *
  * // executeRawSQL -> forgeSQL.execute (rows are in result[0]); goes through the driver

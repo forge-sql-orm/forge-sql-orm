@@ -1025,9 +1025,7 @@ const user = await db.select().from(Users).where(eq(Users.id, 1));
 // Returns: { id: 1, name: "John Doe" }
 
 // Using executeQueryOnlyOne for single result with error handling
-const user = await forgeSQL.executeQueryOnlyOne(
-  forgeSQL.select().from(Users).where(eq(Users.id, 1)),
-);
+const user = await forgeSQL.executeQueryOnlyOne(forgeSQL.selectFrom(Users).where(eq(Users.id, 1)));
 // Returns: { id: 1, name: "John Doe" }
 // Throws error if multiple records found
 // Returns undefined if no records found

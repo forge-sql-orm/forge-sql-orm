@@ -603,3 +603,32 @@ describe("executeRawUpdateSqlWithoutMetadata", () => {
     expect(mockSaveMetaDataToContext).not.toHaveBeenCalled();
   });
 });
+
+describe("raw SQL logging without metadata", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockBindParams.mockReturnThis();
+    mockSqlPrepare.mockReturnValue(createMockSqlStatement());
+    mockExecute.mockResolvedValue({ rows: [] });
+  });
+
+  it("logs only the SQL text, never the params, when logRawSqlQuery is true", async () => {
+    const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
+    await executeRawSqlWithoutMetadata("SELECT * FROM t WHERE a = ?", ["secret"], true);
+    await executeRawUpdateSqlWithoutMetadata("UPDATE t SET a = ?", ["secret"], true);
+
+    expect(debug).toHaveBeenCalledWith("Executing with SQL SELECT * FROM t WHERE a = ?");
+    expect(debug).toHaveBeenCalledWith("Executing Update with SQL UPDATE t SET a = ?");
+    expect(JSON.stringify(debug.mock.calls)).not.toContain("secret");
+    debug.mockRestore();
+  });
+
+  it("does not log when logRawSqlQuery is not set", async () => {
+    const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
+    await executeRawSqlWithoutMetadata("SELECT 1");
+    await executeRawUpdateSqlWithoutMetadata("UPDATE t SET a = 1");
+
+    expect(debug).not.toHaveBeenCalled();
+    debug.mockRestore();
+  });
+});

@@ -265,12 +265,18 @@ export const forgeDriver = async (
  * @template T - The row type
  * @param query - The raw SQL statement with `?` placeholders
  * @param params - Values bound to the placeholders, in order
+ * @param logRawSqlQuery - When true, logs the SQL text (never the bound parameters) to the console
  * @returns The result rows
  */
 export async function executeRawSqlWithoutMetadata<T>(
   query: string,
   params: unknown[] = [],
+  logRawSqlQuery?: boolean,
 ): Promise<T[]> {
+  if (logRawSqlQuery) {
+    // eslint-disable-next-line no-console
+    console.debug(`Executing with SQL ${query}`);
+  }
   const statement = sql.prepare<T>(query);
   if (params.length) {
     statement.bindParams(...params);
@@ -286,12 +292,18 @@ export async function executeRawSqlWithoutMetadata<T>(
  *
  * @param query - The raw SQL statement with `?` placeholders
  * @param params - Values bound to the placeholders, in order
+ * @param logRawSqlQuery - When true, logs the SQL text (never the bound parameters) to the console
  * @returns The update response containing affected rows
  */
 export async function executeRawUpdateSqlWithoutMetadata(
   query: string,
   params: unknown[] = [],
+  logRawSqlQuery?: boolean,
 ): Promise<UpdateQueryResponse> {
+  if (logRawSqlQuery) {
+    // eslint-disable-next-line no-console
+    console.debug(`Executing Update with SQL ${query}`);
+  }
   const statement = sql.prepare<UpdateQueryResponse>(query);
   if (params.length) {
     statement.bindParams(...params);

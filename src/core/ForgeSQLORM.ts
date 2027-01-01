@@ -93,7 +93,7 @@ class ForgeSQLORMImpl implements ForgeSqlOperation {
       );
       this.crudOperations = new ForgeSQLCrudOperations(this, newOptions);
       this.fetchOperations = new ForgeSQLSelectOperations(newOptions, this);
-      this.analyzeOperations = new ForgeSQLAnalyseOperation();
+      this.analyzeOperations = new ForgeSQLAnalyseOperation(newOptions);
     } catch (error) {
       // eslint-disable-next-line no-console
       console.error("ForgeSQLORM initialization failed:", error);
@@ -491,7 +491,7 @@ class ForgeSQLORMImpl implements ForgeSqlOperation {
    * @example
    * ```typescript
    * const user = await forgeSQL.executeQueryOnlyOne(
-   *   forgeSQL.select().from(users).where(eq(users.id, 1)),
+   *   forgeSQL.selectFrom(users).where(eq(users.id, 1)),
    * );
    * ```
    */
@@ -985,7 +985,7 @@ class ForgeSQLORM implements ForgeSqlOperation {
    * @example
    * ```typescript
    * const user = await forgeSQL.executeQueryOnlyOne(
-   *   forgeSQL.select().from(users).where(eq(users.id, 1)),
+   *   forgeSQL.selectFrom(users).where(eq(users.id, 1)),
    * );
    * ```
    */

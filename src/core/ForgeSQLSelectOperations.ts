@@ -29,7 +29,7 @@ import {
  * ```typescript
  * // Before: forgeSQL.fetch().executeQueryOnlyOne(query)
  * const user = await forgeSQL.executeQueryOnlyOne(
- *   forgeSQL.select().from(users).where(eq(users.id, 1)),
+ *   forgeSQL.selectFrom(users).where(eq(users.id, 1)),
  * );
  *
  * // Before: forgeSQL.fetch().executeRawSQL("SELECT * FROM users WHERE active = ?", [true])
@@ -82,11 +82,7 @@ export class ForgeSQLSelectOperations implements SchemaSqlForgeSql {
    * @deprecated Use `const [rows] = await forgeSQL.execute(sql`...`)` instead (goes through the driver).
    */
   async executeRawSQL<T>(query: string, params?: SqlParameters[]): Promise<T[]> {
-    if (this.options.logRawSqlQuery) {
-      // eslint-disable-next-line no-console
-      console.debug(`Executing with SQL ${query}`);
-    }
-    return executeRawSqlWithoutMetadata<T>(query, params);
+    return executeRawSqlWithoutMetadata<T>(query, params, this.options.logRawSqlQuery);
   }
 
   /**
@@ -97,10 +93,6 @@ export class ForgeSQLSelectOperations implements SchemaSqlForgeSql {
    * @deprecated Use `const [result] = await forgeSQL.execute(sql`...`)` instead (goes through the driver).
    */
   async executeRawUpdateSQL(query: string, params?: unknown[]): Promise<UpdateQueryResponse> {
-    if (this.options.logRawSqlQuery) {
-      // eslint-disable-next-line no-console
-      console.debug(`Executing Update with SQL ${query}`);
-    }
-    return executeRawUpdateSqlWithoutMetadata(query, params);
+    return executeRawUpdateSqlWithoutMetadata(query, params, this.options.logRawSqlQuery);
   }
 }
