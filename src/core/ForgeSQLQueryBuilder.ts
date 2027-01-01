@@ -421,6 +421,8 @@ export interface QueryBuilderForgeSql {
    * Executes a raw SQL query with local cache support.
    * This method provides local caching for raw SQL queries within the current invocation context.
    * Results are cached locally and will be returned from cache on subsequent identical queries.
+   * Only read-only queries (`SELECT`, or `WITH` without `INSERT`/`UPDATE`/`DELETE`) are cached;
+   * writes and DDL always run against the database.
    *
    * @param query - The SQL query to execute (SQLWrapper or string)
    * @returns Promise with query results
@@ -862,8 +864,9 @@ export interface ForgeSqlOrmOptions {
    * safety net above it.
    *
    * `0` disables the driver timeout: the query then ends only when Atlassian Forge SQL closes the
-   * connection, or when the resolver or another platform timeout fires. Invalid values (negative,
-   * `NaN`) fall back to the default.
+   * connection, or when the resolver or another platform timeout fires. Values above `2147483647`
+   * (the largest delay a timer supports, about 24.8 days) are capped to it. Invalid values
+   * (negative, `NaN`, `Infinity`) fall back to the default.
    *
    * A timeout does not cancel the query that is already running. A timed-out write may still be
    * committed, so its outcome is unknown; the library does not retry queries.

@@ -31,7 +31,7 @@ import {
   MySqlInsertBuilder,
   MySqlUpdateBuilder,
 } from "drizzle-orm/mysql-core/query-builders";
-import { clearCache, getFromCache, setCacheResult } from "../../../utils/cacheUtils";
+import { clearCache, getFromCache, setCacheResult, isReadOnlyQuery } from "../../../utils";
 import {
   cacheApplicationContext,
   evictLocalCacheQuery,
@@ -794,7 +794,11 @@ const DEFAULT_OPTIONS: ForgeSqlOrmOptions = {
 // ============================================================================
 
 /**
- * Creates a raw SQL query executor with caching support
+ * Creates a raw SQL query executor with caching support.
+ *
+ * Only read-only queries (see `isReadOnlyQuery`) are looked up in or saved to the caches.
+ * Writes and DDL always run against the database: a cached response would make a repeated
+ * statement such as `UPDATE counters SET n = n + 1` silently run only once.
  */
 function createRawQueryExecutor(
   db: MySqlRemoteDatabase<any>,
@@ -817,14 +821,16 @@ function createRawQueryExecutor(
       };
     }
 
+    const cacheable = isReadOnlyQuery(sql.sql);
+
     // Check local cache first
-    const localCacheResult = await getQueryLocalCacheQuery(sql, options);
+    const localCacheResult = cacheable ? await getQueryLocalCacheQuery(sql, options) : undefined;
     if (localCacheResult) {
       return localCacheResult as MySqlRawQueryResult;
     }
 
     // Check global cache if enabled
-    if (useGlobalCache) {
+    if (cacheable && useGlobalCache) {
       const cacheResult = await getFromCache({ toSQL: () => sql }, options);
       if (cacheResult) {
         return cacheResult as MySqlRawQueryResult;
@@ -835,10 +841,12 @@ function createRawQueryExecutor(
     const results = await db.execute<T>(query);
 
     // Save to local cache
-    await saveQueryLocalCacheQuery(sql, results, options);
+    if (cacheable) {
+      await saveQueryLocalCacheQuery(sql, results, options);
+    }
 
     // Save to global cache if enabled
-    if (useGlobalCache) {
+    if (cacheable && useGlobalCache) {
       await setCacheResult(
         { toSQL: () => sql },
         options,

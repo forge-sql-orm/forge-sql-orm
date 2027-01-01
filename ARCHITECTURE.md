@@ -54,10 +54,11 @@ _Source: [uml/umlArchitectureRuntime.puml](uml/umlArchitectureRuntime.puml) (Pla
 ### Timeouts, retries and write outcome
 
 - Forge SQL enforces its own per-query limits (SELECT 5 s, INSERT/UPDATE/DELETE 10 s, DDL 20 s; see [REQUIREMENTS.md §5.1](REQUIREMENTS.md#51-forge-sql-limits-per-installation)). On top of that, the driver stops waiting after `queryTimeoutMs` (default 10 s) and fails the call with a timeout error.
-- `queryTimeoutMs: 0` disables the driver timeout. The query then ends only when Atlassian Forge SQL closes the connection, or otherwise runs until the resolver timeout or another platform timeout fires.
+- `queryTimeoutMs: 0` disables the driver timeout. Values above `2147483647` ms (the largest delay a timer supports) are capped to it. The query then ends only when Atlassian Forge SQL closes the connection, or otherwise runs until the resolver timeout or another platform timeout fires.
+- The error raised by the driver timeout carries no Forge SQL error code, so it does not trigger the automatic timeout/OOM plan analysis, which reacts only to `SQL_QUERY_TIMEOUT` and the out-of-memory errno reported by Forge SQL.
 - The driver timeout only stops **waiting**; it does not cancel the call to `@forge/sql`. A write that timed out may still be committed, so its outcome is **unknown**. A timeout is not evidence of a rollback.
 - The library **never retries** a query. Whether to retry after a timeout, and how to reconcile the result (check the database state, or use an idempotent write), is the responsibility of the application. What happens to the data when the platform or the connection fails is a Forge SQL platform behavior outside the library's control.
-- Optimistic locking (`modifyWithVersioning()`) makes a repeated versioned update fail with a conflict instead of applying twice, but plain `insert()`, `update()`, `delete()` and raw SQL have no such protection.
+- Optimistic locking (`modifyWithVersioning()`) can make a repeated versioned update fail with a conflict instead of applying twice, but only if the caller passes the version it originally read. When an `updateById` entity omits the version field, the method reads the current version on each call, so a retry after a timed-out update that did commit simply updates the row again. Keep the original version and supply it on retry to use it as a guard. Plain `insert()`, `update()`, `delete()` and raw SQL have no such protection.
 
 ## Development-time and supply-chain flow
 

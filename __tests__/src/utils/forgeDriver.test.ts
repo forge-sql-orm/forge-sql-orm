@@ -7,6 +7,7 @@ import {
   executeRawSqlWithoutMetadata,
   executeRawUpdateSqlWithoutMetadata,
   resolveQueryTimeoutMs,
+  MAX_QUERY_TIMEOUT_MS,
   DEFAULT_QUERY_TIMEOUT_MS,
   isUpdateQueryResponse,
   ForgeSQLMetadata,
@@ -662,6 +663,13 @@ describe("queryTimeoutMs", () => {
     );
   });
 
+  it("caps an oversized timeout to the largest timer delay", async () => {
+    await forgeDriver("SELECT 1", [], "all", 2147483648);
+
+    expect(MAX_QUERY_TIMEOUT_MS).toBe(2147483647);
+    expect(mockWithTimeout).toHaveBeenCalledWith(expect.anything(), expect.any(String), 2147483647);
+  });
+
   it("does not apply a driver timeout when it is 0", async () => {
     await forgeDriver("SELECT 1", [], "all", 0);
     await forgeDriver("UPDATE t SET a = 1", [], "execute", 0);
@@ -685,6 +693,9 @@ describe("queryTimeoutMs", () => {
     [-1, 10000],
     [Number.NaN, 10000],
     [Number.POSITIVE_INFINITY, 10000],
+    [2147483647, 2147483647],
+    [2147483648, 2147483647],
+    [Number.MAX_SAFE_INTEGER, 2147483647],
   ])("resolveQueryTimeoutMs(%s) = %s", (input, expected) => {
     expect(resolveQueryTimeoutMs(input)).toBe(expected);
   });

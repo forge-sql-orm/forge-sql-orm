@@ -24,6 +24,7 @@ preserved verbatim. The project follows [Semantic Versioning](https://semver.org
 
 🐛 Bug fixes
 
+- `execute()` (and `executeQueryCacheable()` in **forge-sql-orm-extra**) now caches only read-only queries (`SELECT`, or `WITH` without `INSERT`/`UPDATE`/`DELETE`, see the note on the leading keyword below). Before, inside `executeWithLocalContext()` a repeated write such as `UPDATE counters SET n = n + 1` was served from the local cache and ran only once. Writes, DDL and other statements always run against the database.
 - The query plan printer (`executeWithMetadata` with `showSlowestPlans`) no longer runs `EXPLAIN ANALYZE` for `INSERT`, `UPDATE` and `DELETE`. `EXPLAIN ANALYZE` executes the statement, so a captured write could be applied a second time. For such statements it prints a plain `EXPLAIN` plan, which does not execute them. `analyze().explainAnalyze()` and `explainAnalyzeRaw()` now throw for statements that are not read-only (`SELECT`, or `WITH` without `INSERT`/`UPDATE`/`DELETE`); use `explain()` / `explainRaw()` for those.
 
 🔧 Changes

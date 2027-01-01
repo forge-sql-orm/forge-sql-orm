@@ -31,14 +31,24 @@ function waitForForgeSql<T>(promise: Promise<T>, queryTimeoutMs: number): Promis
 }
 
 /**
- * Returns a valid driver timeout: a finite non-negative number, otherwise the default.
+ * Largest delay `setTimeout` supports (2^31 - 1 ms, about 24.8 days). Larger values make Node.js
+ * fire the timer after 1 ms, so a bigger configured timeout would fail queries almost immediately.
+ */
+export const MAX_QUERY_TIMEOUT_MS = 2147483647;
+
+/**
+ * Returns a valid driver timeout: a finite non-negative number, capped at
+ * {@link MAX_QUERY_TIMEOUT_MS}; otherwise the default. `0` is kept and disables the timeout.
  */
 export function resolveQueryTimeoutMs(queryTimeoutMs?: number): number {
-  return typeof queryTimeoutMs === "number" &&
-    Number.isFinite(queryTimeoutMs) &&
-    queryTimeoutMs >= 0
-    ? queryTimeoutMs
-    : DEFAULT_QUERY_TIMEOUT_MS;
+  if (
+    typeof queryTimeoutMs !== "number" ||
+    !Number.isFinite(queryTimeoutMs) ||
+    queryTimeoutMs < 0
+  ) {
+    return DEFAULT_QUERY_TIMEOUT_MS;
+  }
+  return Math.min(queryTimeoutMs, MAX_QUERY_TIMEOUT_MS);
 }
 
 /**
