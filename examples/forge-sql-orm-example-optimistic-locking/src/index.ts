@@ -43,7 +43,7 @@ const createIfNotExists = async <T extends AnyMySqlTable>(
   const { tableName } = getTableMetadata(schema);
 
   let selectQuery = forgeSQL.getDrizzleQueryBuilder().select().from(schema);
-  const data = await forgeSQL.fetch().executeQueryOnlyOne(selectQuery);
+  const data = await forgeSQL.executeQueryOnlyOne(selectQuery);
   if (data) {
     return data as CreatedResponseDataType;
   } else {
@@ -56,9 +56,7 @@ const createIfNotExists = async <T extends AnyMySqlTable>(
         testNameColumn: testNameColumn,
       } as InferInsertModel<typeof schema>,
     ]);
-    const newData = (await forgeSQL
-      .fetch()
-      .executeQueryOnlyOne(selectQuery)) as CreatedResponseDataType;
+    const newData = (await forgeSQL.executeQueryOnlyOne(selectQuery)) as CreatedResponseDataType;
     return {
       id: newData.id,
       testDateColumn: newData.testDateColumn,

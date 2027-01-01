@@ -89,9 +89,9 @@ resolver.define(
       [orgId: number]: number;
     };
   }> => {
-    const totalUsers = await forgeSQL
-      .fetch()
-      .executeQueryOnlyOne(forgeSQL.select({ count: sql<number>`COUNT(*)` }).from(appUser));
+    const totalUsers = await forgeSQL.executeQueryOnlyOne(
+      forgeSQL.select({ count: sql<number>`COUNT(*)` }).from(appUser),
+    );
     const organizations = await forgeSQL
       .select({ organizationId: appUser.organizationId, count: sql<number>`COUNT(*)` })
       .from(appUser)

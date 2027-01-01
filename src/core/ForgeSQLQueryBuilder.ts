@@ -102,6 +102,10 @@ export interface ForgeSqlOperation extends QueryBuilderForgeSql {
   /**
    * Provides schema-level SQL fetch operations with type safety.
    * @returns {SchemaSqlForgeSql} Interface for executing schema-bound SQL queries
+   * @deprecated Use the top-level methods instead; see {@link SchemaSqlForgeSql} for why.
+   * - `fetch().executeQueryOnlyOne(query)` -> `forgeSQL.executeQueryOnlyOne(query)`
+   * - `fetch().executeRawSQL(sql, params)` -> `const [rows] = await forgeSQL.execute(sql\`...\`)`
+   * - `fetch().executeRawUpdateSQL(sql, params)` -> `const [result] = await forgeSQL.execute(sql\`...\`)`
    */
   fetch(): SchemaSqlForgeSql;
 
@@ -394,9 +398,34 @@ export interface QueryBuilderForgeSql {
     options?: MetadataQueryOptions,
   ): Promise<T>;
   /**
+   * Executes a Drizzle select query and returns exactly one row.
+   * Unlike `.limit(1)`, this fails fast when the query matches more than one record.
+   *
+   * @param query - The Drizzle select query to execute
+   * @returns The single row, or `undefined` when the query returns no rows
+   * @throws {Error} If more than one record is returned
+   * @example
+   * ```typescript
+   * const user = await forgeSQL.executeQueryOnlyOne(
+   *   forgeSQL.selectFrom(users).where(eq(users.id, 1)),
+   * );
+   * ```
+   */
+  executeQueryOnlyOne<T extends MySqlSelectDynamic<AnyMySqlSelectQueryBuilder>>(
+    query: T,
+  ): Promise<
+    Awaited<T> extends unknown[] ? Awaited<T>[number] | undefined : Awaited<T> | undefined
+  >;
+
+  /**
    * Executes a raw SQL query with local cache support.
    * This method provides local caching for raw SQL queries within the current invocation context.
    * Results are cached locally and will be returned from cache on subsequent identical queries.
+   * Only read-only queries (`SELECT`, or `WITH` without `INSERT`/`UPDATE`/`DELETE`) are cached;
+   * writes and DDL always run against the database and clear the local cache once they finish.
+   * This is best effort, not a consistency guarantee: a write that times out on the driver side
+   * may still commit later, and a read that was already in flight can store its result after the
+   * cache was cleared. Either case can leave a stale entry until the invocation ends.
    *
    * @param query - The SQL query to execute (SQLWrapper or string)
    * @returns Promise with query results
@@ -672,16 +701,20 @@ export interface SchemaAnalyzeForgeSql {
 
   /**
    * Executes EXPLAIN ANALYZE on a Drizzle query.
+   * EXPLAIN ANALYZE executes the statement, so only read-only queries are accepted.
    * @param {{ toSQL: () => Query }} query - The Drizzle query to analyze
    * @returns {Promise<ExplainAnalyzeRow[]>} The execution plan analysis results
+   * @throws {Error} If the query is not a read-only query (use `explain` instead)
    */
   explainAnalyze(query: { toSQL: () => Query }): Promise<ExplainAnalyzeRow[]>;
 
   /**
    * Executes EXPLAIN ANALYZE on a raw SQL query.
+   * EXPLAIN ANALYZE executes the statement, so only read-only queries are accepted.
    * @param {string} query - The SQL query to analyze
    * @param {unknown[]} bindParams - The query parameters
    * @returns {Promise<ExplainAnalyzeRow[]>} The execution plan analysis results
+   * @throws {Error} If the query is not a read-only query (use `explainRaw` instead)
    */
   explainAnalyzeRaw(query: string, bindParams: unknown[]): Promise<ExplainAnalyzeRow[]>;
 
@@ -719,9 +752,30 @@ export interface SchemaAnalyzeForgeSql {
 }
 
 /**
- * Interface for schema-level SQL operations.
- * Provides methods for executing SQL queries with schema binding and type safety.
+ * Interface for schema-bound SQL fetch operations, returned by `forgeSQL.fetch()`.
  *
+ * @deprecated Will be removed in a future major version.
+ *
+ * **Why it is deprecated**
+ * 1. Only the Forge driver should talk to `@forge/sql`. These methods call `@forge/sql` directly,
+ *    so they can bypass the observability logic (query metadata, execution time and response size
+ *    accounting, slow-query plan printing, timeouts), and they duplicate what native `@forge/sql`
+ *    and the ORM's own `execute()` already do.
+ * 2. Only `executeQueryOnlyOne` adds real value, so it was promoted to a top-level method.
+ *
+ * **How to migrate**
+ * ```typescript
+ * // executeQueryOnlyOne -> forgeSQL.executeQueryOnlyOne (same semantics: throws if >1 row)
+ * const user = await forgeSQL.executeQueryOnlyOne(
+ *   forgeSQL.selectFrom(users).where(eq(users.id, 1)),
+ * );
+ *
+ * // executeRawSQL -> forgeSQL.execute (rows are in result[0]); goes through the driver
+ * const [rows] = await forgeSQL.execute<User[]>(sql`SELECT * FROM users WHERE active = ${true}`);
+ *
+ * // executeRawUpdateSQL -> forgeSQL.execute (UpdateQueryResponse is in result[0])
+ * const [result] = await forgeSQL.execute(sql`UPDATE users SET active = ${false} WHERE id = ${1}`);
+ * ```
  * @interface SchemaSqlForgeSql
  */
 export interface SchemaSqlForgeSql {
@@ -732,6 +786,7 @@ export interface SchemaSqlForgeSql {
    * @returns {Promise<Awaited<T> extends unknown[] ? Awaited<T>[number] | undefined : Awaited<T> | undefined>} A single result object or undefined
    * @throws {Error} If more than one record is returned
    * @throws {Error} If the query execution fails
+   * @deprecated Use `forgeSQL.executeQueryOnlyOne(query)` instead.
    */
   executeQueryOnlyOne<T extends MySqlSelectDynamic<AnyMySqlSelectQueryBuilder>>(
     query: T,
@@ -746,6 +801,7 @@ export interface SchemaSqlForgeSql {
    * @param {SqlParameters[]} [params] - Optional SQL parameters
    * @returns {Promise<T[]>} A list of results as objects
    * @throws {Error} If the query execution fails
+   * @deprecated Use `const [rows] = await forgeSQL.execute(sql`...`)` instead (goes through the driver).
    */
   executeRawSQL<T>(query: string, params?: SqlParameters[]): Promise<T[]>;
 
@@ -756,6 +812,7 @@ export interface SchemaSqlForgeSql {
    * @param params - Optional SQL parameters
    * @returns Promise that resolves to the update response containing affected rows
    * @throws Error if the update operation fails
+   * @deprecated Use `const [result] = await forgeSQL.execute(sql`...`)` instead (goes through the driver).
    */
   executeRawUpdateSQL(query: string, params?: unknown[]): Promise<UpdateQueryResponse>;
 }
@@ -804,6 +861,21 @@ export interface ForgeSqlOrmOptions {
   logCache?: boolean;
   /** Whether to disable optimistic locking for update operations */
   disableOptimisticLocking?: boolean;
+  /**
+   * Max time in milliseconds the driver waits for a Forge SQL query before failing it.
+   * Defaults to `10000`. Forge SQL documents its own limit of about 5 seconds, so the default is a
+   * safety net above it.
+   *
+   * `0` disables the driver timeout: a query that completes normally returns its result as usual,
+   * while one that stays pending ends only when Atlassian Forge SQL closes the connection, or when
+   * the resolver or another platform timeout fires. Values above `2147483647`
+   * (the largest delay a timer supports, about 24.8 days) are capped to it. Invalid values
+   * (negative, `NaN`, `Infinity`) fall back to the default.
+   *
+   * A timeout does not cancel the query that is already running. A timed-out write may still be
+   * committed, so its outcome is unknown; the library does not retry queries.
+   */
+  queryTimeoutMs?: number;
   /** Default Cache TTL (Time To Live) in seconds */
   cacheTTL?: number;
 

@@ -215,11 +215,11 @@ resolver.define("explainOptimized", async (): Promise<ExplainAnalyzeRow[]> => {
 });
 
 resolver.define("dropStats", async (): Promise<void> => {
-  await forgeSQL.fetch().executeRawSQL("DROP STATS category");
-  await forgeSQL.fetch().executeRawSQL("DROP STATS product");
-  await forgeSQL.fetch().executeRawSQL("DROP STATS order_item");
-  await forgeSQL.fetch().executeRawSQL("DROP STATS order_item, product");
-  await forgeSQL.fetch().executeRawSQL("DROP STATS product, category");
+  await forgeSQL.executeDDL("DROP STATS category");
+  await forgeSQL.executeDDL("DROP STATS product");
+  await forgeSQL.executeDDL("DROP STATS order_item");
+  await forgeSQL.executeDDL("DROP STATS order_item, product");
+  await forgeSQL.executeDDL("DROP STATS product, category");
   console.log("DONE");
 });
 

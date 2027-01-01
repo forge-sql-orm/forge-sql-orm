@@ -196,6 +196,24 @@ export function getQueryLocalCacheQuery<T extends MySqlSelectDynamic<AnyMySqlSel
 }
 
 /**
+ * Removes every entry from the current local cache context, if one is active.
+ *
+ * Used after statements whose affected tables are unknown (raw writes and DDL), where a cached
+ * read could otherwise return a value that the statement has just changed.
+ *
+ * @returns Promise that resolves when the local cache is cleared
+ */
+export function clearLocalCacheContext(): Promise<void> {
+  const context = getReadyLocalCacheContext();
+  if (context) {
+    for (const key of Object.keys(context.cache)) {
+      delete context.cache[key];
+    }
+  }
+  return Promise.resolve();
+}
+
+/**
  * Evicts cached queries from the local cache context that involve the specified table.
  * This function removes cached query results that contain the given table name.
  *

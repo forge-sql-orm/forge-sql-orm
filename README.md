@@ -53,7 +53,7 @@ Start with **`forge-sql-orm`** for any Forge SQL app; add **forge-sql-orm-extra*
 - ✅ **Supports complex SQL queries** with joins and filtering using Drizzle ORM
 - ✅ **Advanced Query Methods**: `selectFrom()`, `selectDistinctFrom()` for all-column queries with field aliasing ([`selectCacheableFrom()` / global cache](forge-sql-orm-extra/README.md) in **forge-sql-orm-extra**)
 - ✅ **Query Execution with Metadata**: `executeWithMetadata()` method for capturing detailed execution metrics including database execution time, response size, and query analysis capabilities with performance monitoring. Supports two modes for query plan printing: TopSlowest mode (default) and SummaryTable mode
-- ✅ **Raw SQL Execution**: `execute()`, `executeDDL()`, and `executeDDLActions()` for direct SQL (local caching; [`executeCacheable()`](forge-sql-orm-extra/README.md) in **forge-sql-orm-extra**)
+- ✅ **Raw SQL Execution**: `execute()`, `executeDDL()`, and `executeDDLActions()` for direct SQL, plus `executeQueryOnlyOne()` for queries that must match at most one row (local caching of read-only queries; [`executeCacheable()`](forge-sql-orm-extra/README.md) in **forge-sql-orm-extra**)
 - ✅ **Common Table Expressions (CTEs)**: `with()` method for complex queries with subqueries
 - ✅ **Schema migration support**, allowing automatic schema evolution
 - ✅ **Automatic entity generation** from MySQL/tidb databases
@@ -192,6 +192,7 @@ Best for: Simple Modify operations without optimistic locking. Note that you nee
 
 ```typescript
 import ForgeSQL from "forge-sql-orm";
+import { sql } from "drizzle-orm";
 const forgeSQL = new ForgeSQL();
 
 // Optimize repeated queries within a single invocation
@@ -214,8 +215,8 @@ await forgeSQL.executeWithLocalContext(async () => {
   // This will use local cache (no database call)
   const cachedUsersFrom = await forgeSQL.selectFrom(users).where(eq(users.active, true));
 
-  // Raw SQL with local caching
-  const rawUsers = await forgeSQL.execute("SELECT id, name FROM users WHERE active = ?", [true]);
+  // Raw SQL (read-only queries are cached locally)
+  const rawUsers = await forgeSQL.execute(sql`SELECT id, name FROM users WHERE active = ${true}`);
 });
 ```
 
@@ -412,8 +413,8 @@ await forgeSQL.executeWithLocalContext(async () => {
   // Using new methods for better performance
   const usersFrom = await forgeSQL.selectFrom(users).where(eq(users.active, true));
 
-  // Raw SQL with local caching
-  const rawUsers = await forgeSQL.execute("SELECT id, name FROM users WHERE active = ?", [true]);
+  // Raw SQL (read-only queries are cached locally)
+  const rawUsers = await forgeSQL.execute(sql`SELECT id, name FROM users WHERE active = ${true}`);
 });
 ```
 
@@ -490,6 +491,7 @@ If you prefer to use Drizzle ORM with the additional features of Forge-SQL-ORM (
 
 ```typescript
 import ForgeSQL from "forge-sql-orm";
+import { sql } from "drizzle-orm";
 const forgeSQL = new ForgeSQL();
 
 // Versioned operations (recommended)
@@ -510,7 +512,7 @@ const usersFrom = await forgeSQL.selectFrom(users).where(eq(users.active, true))
 const usersDistinct = await forgeSQL.selectDistinctFrom(users).where(eq(users.active, true));
 
 // Raw SQL execution
-const rawUsers = await forgeSQL.execute("SELECT * FROM users WHERE active = ?", [true]);
+const rawUsers = await forgeSQL.execute(sql`SELECT * FROM users WHERE active = ${true}`);
 
 // Raw SQL with execution metadata and performance monitoring
 const usersWithMetadata = await forgeSQL.executeWithMetadata(
@@ -591,6 +593,7 @@ If you prefer to use Drizzle ORM directly without the additional features of For
 ```typescript
 import { drizzle } from "drizzle-orm/mysql-proxy";
 import { forgeDriver, patchDbWithSelectAliased } from "forge-sql-orm";
+import { sql } from "drizzle-orm";
 
 // Initialize drizzle with the custom driver and patch it for aliased selects
 const db = patchDbWithSelectAliased(drizzle(forgeDriver));
@@ -610,10 +613,7 @@ const usersDistinct = await forgeSQL.selectDistinctFrom(users)
   .where(eq(users.active, true));
 
 // Raw SQL execution
-const rawUsers = await forgeSQL.execute(
-  "SELECT * FROM users WHERE active = ?",
-  [true]
-);
+const rawUsers = await forgeSQL.execute(sql`SELECT * FROM users WHERE active = ${true}`);
 
 // Raw SQL with execution metadata and performance monitoring
 const usersWithMetadata = await forgeSQL.executeWithMetadata(
@@ -1016,8 +1016,8 @@ const user = await forgeSQL.selectFrom(users).where(eq(users.id, 1));
 // Using forgeSQL.selectDistinctFrom() - Select distinct all columns with field aliasing
 const user = await forgeSQL.selectDistinctFrom(users).where(eq(users.id, 1));
 
-// Using forgeSQL.execute() - Execute raw SQL with local caching
-const user = await forgeSQL.execute("SELECT * FROM users WHERE id = ?", [1]);
+// Using forgeSQL.execute() - Execute raw SQL (read-only queries are cached locally)
+const user = await forgeSQL.execute(sql`SELECT * FROM users WHERE id = ${1}`);
 
 // Using forgeSQL.getDrizzleQueryBuilder()
 const user = await forgeSQL.getDrizzleQueryBuilder().select().from(Users).where(eq(Users.id, 1));
@@ -1028,11 +1028,7 @@ const user = await db.select().from(Users).where(eq(Users.id, 1));
 // Returns: { id: 1, name: "John Doe" }
 
 // Using executeQueryOnlyOne for single result with error handling
-const user = await forgeSQL
-  .fetch()
-  .executeQueryOnlyOne(
-    forgeSQL.getDrizzleQueryBuilder().select().from(Users).where(eq(Users.id, 1)),
-  );
+const user = await forgeSQL.executeQueryOnlyOne(forgeSQL.selectFrom(Users).where(eq(Users.id, 1)));
 // Returns: { id: 1, name: "John Doe" }
 // Throws error if multiple records found
 // Returns undefined if no records found
@@ -1106,9 +1102,8 @@ const uniqueUsers = await db.selectAliasedDistinct({ user: users }).from(users);
 // Returns unique users with aliased fields
 
 // Using executeQueryOnlyOne for unique results
-const userStats = await forgeSQL.fetch().executeQueryOnlyOne(
+const userStats = await forgeSQL.executeQueryOnlyOne(
   forgeSQL
-    .getDrizzleQueryBuilder()
     .select({
       totalUsers: sql`COUNT(*) as \`totalUsers\``,
       uniqueNames: sql`COUNT(DISTINCT name) as \`uniqueNames\``,
@@ -1122,14 +1117,11 @@ const userStats = await forgeSQL.fetch().executeQueryOnlyOne(
 ### Raw SQL Queries
 
 ```js
-// Using executeRawSQL for direct SQL queries
-const users = await forgeSQL
-  .fetch()
-  .executeRawSQL<Users>("SELECT * FROM users");
+// Using execute() for direct SQL queries (rows are in result[0])
+const [users] = await forgeSQL.execute<Users[]>(sql`SELECT * FROM users`);
 
-// Using execute() for raw SQL with local caching
-const users = await forgeSQL
-  .execute("SELECT * FROM users WHERE active = ?", [true]);
+// Using execute() for raw SQL (read-only queries are cached locally)
+const users = await forgeSQL.execute(sql`SELECT * FROM users WHERE active = ${true}`);
 
 // Using executeWithMetadata() for capturing execution metrics and performance monitoring
 const usersWithMetadata = await forgeSQL.executeWithMetadata(
@@ -1193,7 +1185,7 @@ await forgeSQL.executeDDLActions(async () => {
 
 // Using execute() with complex queries
 const userStats = await forgeSQL
-  .execute(`
+  .execute(sql`
     SELECT
       u.id,
       u.name,
@@ -1201,9 +1193,9 @@ const userStats = await forgeSQL
       SUM(o.amount) as total_amount
     FROM users u
     LEFT JOIN orders o ON u.id = o.user_id
-    WHERE u.active = ?
+    WHERE u.active = ${true}
     GROUP BY u.id, u.name
-  `, [true]);
+  `);
 ```
 
 ## Modify Operations
@@ -1365,11 +1357,12 @@ With global cache, use `modifyWithVersioningAndEvictCache()` from [**forge-sql-o
 
 The `ForgeSqlOrmOptions` object allows customization of ORM behavior (core). Global cache options (`cacheEntityName`, `cacheTTL`, …) are documented in [**forge-sql-orm-extra**](forge-sql-orm-extra/README.md#forgesqlormoptions-cache).
 
-| Option                     | Type      | Description                                                                                                                                                                                                                                                                    |
-| -------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `logRawSqlQuery`           | `boolean` | Enables logging of raw SQL queries in the Atlassian Forge Developer Console. Useful for debugging and monitoring. Defaults to `false`.                                                                                                                                         |
-| `disableOptimisticLocking` | `boolean` | Disables optimistic locking. When set to `true`, no additional condition (e.g., a version check) is added during record updates, which can improve performance. However, this may lead to conflicts when multiple transactions attempt to update the same record concurrently. |
-| `additionalMetadata`       | `object`  | Allows adding custom metadata to all entities. This is useful for tracking common fields across all tables (e.g., `createdAt`, `updatedAt`, `createdBy`, etc.). The metadata will be automatically added to all generated entities.                                            |
+| Option                     | Type      | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| -------------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `logRawSqlQuery`           | `boolean` | Enables logging of raw SQL queries in the Atlassian Forge Developer Console. Useful for debugging and monitoring. Defaults to `false`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `queryTimeoutMs`           | `number`  | Max time in milliseconds the driver waits for a Forge SQL query before failing it. Defaults to `10000`. `0` disables the driver timeout: a query that completes normally returns its result as usual, while one that stays pending ends only when Atlassian Forge SQL closes the connection, or when the resolver or another platform timeout fires. Values above `2147483647` are capped to it. A timeout does not cancel the running query, so a timed-out write may still be committed; the library does not retry queries. See [Timeouts and write outcome](ARCHITECTURE.md#timeouts-retries-and-write-outcome). |
+| `disableOptimisticLocking` | `boolean` | Disables optimistic locking. When set to `true`, no additional condition (e.g., a version check) is added during record updates, which can improve performance. However, this may lead to conflicts when multiple transactions attempt to update the same record concurrently.                                                                                                                                                                                                                                                                                                                                       |
+| `additionalMetadata`       | `object`  | Allows adding custom metadata to all entities. This is useful for tracking common fields across all tables (e.g., `createdAt`, `updatedAt`, `createdBy`, etc.). The metadata will be automatically added to all generated entities.                                                                                                                                                                                                                                                                                                                                                                                  |
 
 ## CLI Commands
 
@@ -1762,7 +1755,7 @@ The error analysis mechanism:
 - **Development Console Integration**: All logs appear in Atlassian Forge Developer Console
 - **No Code Changes**: Existing code automatically benefits from error analysis
 
-> **💡 Tip**: The automatic error analysis only triggers for timeout and OOM errors. Other errors are logged normally without plan analysis.
+> **💡 Tip**: The automatic error analysis only triggers for timeout and OOM errors reported by Forge SQL (`SQL_QUERY_TIMEOUT`, errno 8175). Other errors are logged normally without plan analysis. This includes the error raised by the driver itself when [`queryTimeoutMs`](#forgesqlormoptions) expires: it carries no error code, so it does not trigger plan analysis.
 
 ### Resolver-Level Performance Monitoring
 
@@ -1890,14 +1883,14 @@ const result = await forgeSQL.executeWithMetadata(
 
 All options are **optional**. If not specified, default values are used. You can pass only the options you need to customize.
 
-| Option                   | Type                             | Default        | Description                                                                                                                                                                                   |
-| ------------------------ | -------------------------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `mode`                   | `'TopSlowest' \| 'SummaryTable'` | `'TopSlowest'` | Query plan printing mode. `'TopSlowest'` prints execution plans for the slowest queries from the current resolver. `'SummaryTable'` uses `CLUSTER_STATEMENTS_SUMMARY` when within time window |
-| `summaryTableWindowTime` | `number`                         | `15000`        | Time window in milliseconds for summary table queries. Only used when `mode` is `'SummaryTable'`                                                                                              |
-| `topQueries`             | `number`                         | `1`            | Number of top slowest queries to analyze when `mode` is `'TopSlowest'`                                                                                                                        |
-| `showSlowestPlans`       | `boolean`                        | `true`         | Whether to show execution plans for slowest queries in TopSlowest mode. If `false`, only SQL and execution time are printed                                                                   |
-| `normalizeQuery`         | `boolean`                        | `true`         | When `true`, slow-query output uses `normalizationSQL()` (regex-based in core). Set to `false` to log raw SQL if normalization causes issues with complex queries                             |
-| `asyncQueueName`         | `string`                         | `""`           | Queue name for async processing. If provided, query analysis will be queued for background processing instead of running synchronously. Requires consumer configuration in `manifest.yml`     |
+| Option                   | Type                             | Default        | Description                                                                                                                                                                                                                                                                              |
+| ------------------------ | -------------------------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mode`                   | `'TopSlowest' \| 'SummaryTable'` | `'TopSlowest'` | Query plan printing mode. `'TopSlowest'` prints execution plans for the slowest queries from the current resolver. `'SummaryTable'` uses `CLUSTER_STATEMENTS_SUMMARY` when within time window                                                                                            |
+| `summaryTableWindowTime` | `number`                         | `15000`        | Time window in milliseconds for summary table queries. Only used when `mode` is `'SummaryTable'`                                                                                                                                                                                         |
+| `topQueries`             | `number`                         | `1`            | Number of top slowest queries to analyze when `mode` is `'TopSlowest'`                                                                                                                                                                                                                   |
+| `showSlowestPlans`       | `boolean`                        | `true`         | Whether to show execution plans for slowest queries in TopSlowest mode. `SELECT` queries (and `WITH` without `INSERT`/`UPDATE`/`DELETE`) get `EXPLAIN ANALYZE`; other statements get a plain `EXPLAIN`, which does not execute them. If `false`, only SQL and execution time are printed |
+| `normalizeQuery`         | `boolean`                        | `true`         | When `true`, slow-query output uses `normalizationSQL()` (regex-based in core). Set to `false` to log raw SQL if normalization causes issues with complex queries                                                                                                                        |
+| `asyncQueueName`         | `string`                         | `""`           | Queue name for async processing. If provided, query analysis will be queued for background processing instead of running synchronously. Requires consumer configuration in `manifest.yml`                                                                                                |
 
 **Examples:**
 
@@ -1925,7 +1918,7 @@ await forgeSQL.executeWithMetadata(queryFn, onMetadataFn, {
 1. **TopSlowest Mode** (default):
    - Collects all queries executed within the resolver
    - Sorts them by execution time (slowest first)
-   - Prints execution plans for the top N queries (configurable via `topQueries`)
+   - Prints execution plans for the top N queries (configurable via `topQueries`). Read-only queries use `EXPLAIN ANALYZE`; writes (`INSERT`/`UPDATE`/`DELETE`) and other statements use a plain `EXPLAIN`, because `EXPLAIN ANALYZE` executes the statement. A plan that cannot be built is reported as `Plan unavailable` and does not stop the other queries
    - If `showSlowestPlans` is `false`, only prints SQL and execution time without plans
    - Works immediately after query execution
 
@@ -2361,6 +2354,8 @@ const ctePlan = await analyzeForgeSql.explain(
 );
 ```
 
+`explainAnalyze()` and `explainAnalyzeRaw()` run `EXPLAIN ANALYZE`, which **executes** the statement, so they accept only read-only queries (`SELECT`, or `WITH` without `INSERT`/`UPDATE`/`DELETE`) and throw for anything else. The check looks at the statement itself, so a leading comment or a literal such as `'update'` inside a `WITH` query is rejected too. Use `explain()` / `explainRaw()` to get a plan for a write without running it.
+
 This analysis provides insights into:
 
 - How the database executes your query
@@ -2370,6 +2365,25 @@ This analysis provides insights into:
 - Performance optimization opportunities
 
 ## Migration Guide
+
+### Migrating from `fetch()` (2.3.0)
+
+`forgeSQL.fetch()` is deprecated. It calls `@forge/sql` directly, so it bypasses the driver's observability (query metadata, execution time and response size accounting, slow-query plan printing). `executeQueryOnlyOne` was the only method with extra value and is now a top-level method.
+
+```typescript
+import { sql } from "drizzle-orm";
+
+// Before: forgeSQL.fetch().executeQueryOnlyOne(query)
+const user = await forgeSQL.executeQueryOnlyOne(forgeSQL.selectFrom(users).where(eq(users.id, 1))); // undefined if no row, throws if more than one
+
+// Before: forgeSQL.fetch().executeRawSQL("SELECT * FROM users WHERE active = ?", [true])
+const [rows] = await forgeSQL.execute<User[]>(sql`SELECT * FROM users WHERE active = ${true}`);
+
+// Before: forgeSQL.fetch().executeRawUpdateSQL("UPDATE users SET active = ? WHERE id = ?", [false, 1])
+const [result] = await forgeSQL.execute(sql`UPDATE users SET active = ${false} WHERE id = ${1}`);
+```
+
+Bind values go through the `sql` template, not a separate parameters array. Unlike the old raw methods, `execute()` applies the driver timeout (`queryTimeoutMs`, see [`ForgeSqlOrmOptions`](#forgesqlormoptions)) and does not cache writes.
 
 ### Migrating from 2.0.x to 2.1.x
 
@@ -2421,7 +2435,7 @@ This section covers the breaking changes introduced in version 2.1.x and how to 
 - `forgeSQL.delete()` - Basic Drizzle operations
 - `forgeSQL.selectFrom()` - All-column queries with field aliasing
 - `forgeSQL.selectDistinctFrom()` - Distinct all-column queries with field aliasing
-- `forgeSQL.execute()` - Raw SQL queries with local caching
+- `forgeSQL.execute()` - Raw SQL queries (read-only queries are cached locally; writes and DDL always run)
 - Global cache methods (`insertAndEvictCache`, `selectCacheableFrom`, `executeCacheable`, …) — [**forge-sql-orm-extra**](forge-sql-orm-extra/README.md)
 - `forgeSQL.executeDDL()` - DDL operations (CREATE, ALTER, DROP, etc.)
 - `forgeSQL.executeDDLActions()` - Execute actions within DDL operation context
@@ -2441,8 +2455,8 @@ const users = await forgeSQL.selectFrom(Users).where(eq(Users.active, true));
 
 const usersDistinct = await forgeSQL.selectDistinctFrom(Users).where(eq(Users.active, true));
 
-// ✅ Raw SQL execution with local caching
-const rawUsers = await forgeSQL.execute("SELECT * FROM users WHERE active = ?", [true]);
+// ✅ Raw SQL execution (read-only queries are cached locally)
+const rawUsers = await forgeSQL.execute(sql`SELECT * FROM users WHERE active = ${true}`);
 
 // Global cache: use forge-sql-orm-extra — see forge-sql-orm-extra/README.md
 

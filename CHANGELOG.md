@@ -6,12 +6,26 @@ preserved verbatim. The project follows [Semantic Versioning](https://semver.org
 
 > See also: [GitHub Releases](https://github.com/forge-sql-orm/forge-sql-orm/releases).
 
-## [2.2.10] - NEXT_RELEASE
+## [2.3.0] - NEXT_RELEASE
 
 🔒 Security
 
 - Development-only web triggers (`fetchSchemaWebTrigger`, `dropSchemaMigrations`, `dropTableSchemaMigrations`) now work only in `DEVELOPMENT` and `STAGING`. In any other environment they return HTTP 500.
 - The scheduled dependency autoupdate (`autoupdate.sh`) now installs with `npm i --ignore-scripts`, so install scripts of newly published dependencies do not run in that job. No change to the published packages.
+
+⚠️ Deprecated
+
+- `forgeSQL.fetch()` (`executeQueryOnlyOne`, `executeRawSQL`, `executeRawUpdateSQL`) is deprecated: it calls `@forge/sql` directly and bypasses the driver's observability. Use the new `forgeSQL.executeQueryOnlyOne(query)` and `forgeSQL.execute(sql\`...\`)` instead.
+
+✨ New features
+
+- New option `queryTimeoutMs` (default `10000`): how long the driver waits for a Forge SQL query before failing it. `0` disables the driver timeout: a query that completes normally returns as usual, while one that stays pending ends only when Atlassian Forge SQL closes the connection or a platform timeout fires. A timeout does not cancel the running query, so a timed-out write may still be committed, and the library never retries queries.
+- New `forgeSQL.executeQueryOnlyOne(query)`: returns the only row of a select (or `undefined`) and throws if more than one row is returned.
+
+🐛 Bug fixes
+
+- `execute()` (and `executeCacheable()` in **forge-sql-orm-extra**) now caches only read-only queries (`SELECT`, or `WITH` without `INSERT`/`UPDATE`/`DELETE`). Before, inside `executeWithLocalContext()` a repeated write such as `UPDATE counters SET n = n + 1` was served from the local cache and ran only once. Writes, DDL and other statements always run against the database and clear the local cache, so a read that follows a finished raw write is not served from a stale entry. This is best effort: a write that timed out on the driver side may still commit later, and a read that was already in flight can cache its result after the clear, so a stale entry can survive until the invocation ends. `executeCacheable()` (global cache) accepts only read-only queries and throws for anything else.
+- The query plan printer (`executeWithMetadata` with `showSlowestPlans`) no longer runs `EXPLAIN ANALYZE` for `INSERT`, `UPDATE` and `DELETE`. `EXPLAIN ANALYZE` executes the statement, so a captured write could be applied a second time. For such statements it prints a plain `EXPLAIN` plan, which does not execute them. `analyze().explainAnalyze()` and `explainAnalyzeRaw()` now throw for statements that are not read-only (`SELECT`, or `WITH` without `INSERT`/`UPDATE`/`DELETE`); use `explain()` / `explainRaw()` for those.
 
 🔧 Changes
 

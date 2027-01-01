@@ -28,7 +28,7 @@ The following are **not** treated as vulnerabilities in this project:
 1. **Vulnerabilities in third-party dependencies**, such as `drizzle-orm`, `@forge/sql`, `@forge/api` and their transitive dependencies. Please report them to their maintainers (for example, the [Drizzle ORM](https://github.com/drizzle-team/drizzle-orm/security) project or [Atlassian](https://www.atlassian.com/trust/security/bug-bounty) for Forge packages). We keep our dependencies up to date and release an update once a fixed version is available, on a best-effort basis.
 
 2. **Misuse of raw or trusted-input APIs.** Developers are expected to use the parameterized query builder and `sql` template values of `drizzle-orm`. Passing untrusted input to the following is the responsibility of the application developer:
-   - raw SQL APIs such as `executeRawSQL`, `executeRawUpdateSQL` and the `EXPLAIN` / analysis helpers, which take a ready SQL string;
+   - raw SQL APIs such as `execute()` with string arguments, the deprecated `fetch().executeRawSQL` / `fetch().executeRawUpdateSQL` and the `EXPLAIN` / analysis helpers, which take a ready SQL string;
    - `sql.raw(...)` and helper arguments documented as trusted SQL fragments or keywords (for example `cast` / `convert` types and charsets, sequence names, raw vector expressions, date unit keywords, aliases);
    - SQL, identifiers or configuration built by string concatenation or interpolation in application code.
 

@@ -63,11 +63,13 @@ async function handleQueryError(
  *
  * @param forgeSqlOperation - The ForgeSQL operation instance used for query analysis
  * @param logRawSqlQuery - When true, logs SQL error details to the console on failure
+ * @param queryTimeoutMs - Max time to wait for `@forge/sql` (default 10000 ms; `0` disables the driver timeout)
  * @returns A proxied version of the forgeDriver
  */
 export function createForgeDriverProxy(
   forgeSqlOperation: ForgeSqlOperation,
   logRawSqlQuery?: boolean,
+  queryTimeoutMs?: number,
 ) {
   return async (
     query: string,
@@ -81,7 +83,7 @@ export function createForgeDriverProxy(
     const queryStartTime = Date.now();
 
     try {
-      return await forgeDriver(query, params, method);
+      return await forgeDriver(query, params, method, queryTimeoutMs);
     } catch (error) {
       const { isTimeout, isOutOfMemory } = isQueryError(error);
 

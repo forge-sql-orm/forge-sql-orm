@@ -71,6 +71,24 @@ describe("ForgeSQLORM", () => {
     });
   });
 
+  describe("executeQueryOnlyOne", () => {
+    const asQuery = (rows: unknown[]) => Promise.resolve(rows) as any;
+
+    it("returns undefined when there are no rows", async () => {
+      await expect(forgeSQL.executeQueryOnlyOne(asQuery([]))).resolves.toBeUndefined();
+    });
+
+    it("returns the single row", async () => {
+      await expect(forgeSQL.executeQueryOnlyOne(asQuery([{ id: 1 }]))).resolves.toEqual({ id: 1 });
+    });
+
+    it("throws when more than one row is returned", async () => {
+      await expect(forgeSQL.executeQueryOnlyOne(asQuery([{ id: 1 }, { id: 2 }]))).rejects.toThrow(
+        "Expected 1 record but returned 2",
+      );
+    });
+  });
+
   describe("executeWithMetadata", () => {
     it("returns the query result and invokes onMetadata with aggregated metrics", async () => {
       const onMetadata = vi.fn().mockResolvedValue(undefined);

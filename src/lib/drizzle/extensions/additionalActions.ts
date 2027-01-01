@@ -31,9 +31,10 @@ import {
   MySqlInsertBuilder,
   MySqlUpdateBuilder,
 } from "drizzle-orm/mysql-core/query-builders";
-import { clearCache, getFromCache, setCacheResult } from "../../../utils/cacheUtils";
+import { clearCache, getFromCache, setCacheResult, isReadOnlyQuery } from "../../../utils";
 import {
   cacheApplicationContext,
+  clearLocalCacheContext,
   evictLocalCacheQuery,
   getQueryLocalCacheQuery,
   saveQueryLocalCacheQuery,
@@ -794,7 +795,17 @@ const DEFAULT_OPTIONS: ForgeSqlOrmOptions = {
 // ============================================================================
 
 /**
- * Creates a raw SQL query executor with caching support
+ * Creates a raw SQL query executor with caching support.
+ *
+ * Only read-only queries (see `isReadOnlyQuery`) are looked up in or saved to the caches.
+ * Writes and DDL always run against the database: a cached response would make a repeated
+ * statement such as `UPDATE counters SET n = n + 1` silently run only once.
+ *
+ * A write or DDL statement also clears the local cache context, so a read that follows it is not
+ * served from a stale entry.
+ *
+ * With `useGlobalCache` (`executeQueryCacheable`) the executor accepts only read-only queries and
+ * throws for anything else, since a cacheable write has no meaning.
  */
 function createRawQueryExecutor(
   db: MySqlRemoteDatabase<any>,
@@ -805,50 +816,89 @@ function createRawQueryExecutor(
     query: SQLWrapper | string,
     cacheTtl?: number,
   ): Promise<MySqlRawQueryResult> {
-    let sql: Query;
+    const sql = toRawQuery(db, query);
+    const cacheable = isReadOnlyQuery(sql.sql);
 
-    if (isSQLWrapper(query)) {
-      const dialect = (db as unknown as { dialect: MySqlDialect }).dialect;
-      sql = dialect.sqlToQuery(query as SQL);
-    } else {
-      sql = {
-        sql: query,
-        params: [],
-      };
-    }
-
-    // Check local cache first
-    const localCacheResult = await getQueryLocalCacheQuery(sql, options);
-    if (localCacheResult) {
-      return localCacheResult as MySqlRawQueryResult;
-    }
-
-    // Check global cache if enabled
-    if (useGlobalCache) {
-      const cacheResult = await getFromCache({ toSQL: () => sql }, options);
-      if (cacheResult) {
-        return cacheResult as MySqlRawQueryResult;
-      }
-    }
-
-    // Execute query
-    const results = await db.execute<T>(query);
-
-    // Save to local cache
-    await saveQueryLocalCacheQuery(sql, results, options);
-
-    // Save to global cache if enabled
-    if (useGlobalCache) {
-      await setCacheResult(
-        { toSQL: () => sql },
-        options,
-        results,
-        cacheTtl ?? options.cacheTTL ?? 120,
+    if (useGlobalCache && !cacheable) {
+      throw new Error(
+        "executeCacheable accepts only read-only queries (SELECT, or WITH without INSERT/UPDATE/DELETE). Use execute() for other statements.",
       );
     }
 
+    if (!cacheable) {
+      // A write or DDL changes data that cached reads may hold, and the affected tables are
+      // unknown for raw SQL, so the local cache is cleared, also when the statement fails
+      // (it may still have been applied).
+      try {
+        return await db.execute<T>(query);
+      } finally {
+        await clearLocalCacheContext();
+      }
+    }
+
+    const cached = await readRawQueryCache(sql, options, useGlobalCache);
+    if (cached) {
+      return cached;
+    }
+
+    const results = await db.execute<T>(query);
+    await writeRawQueryCache(sql, results, options, useGlobalCache, cacheTtl);
     return results;
   };
+}
+
+/**
+ * Converts a raw query (SQLWrapper or string) to a Drizzle `Query` with SQL text and params.
+ */
+function toRawQuery(db: MySqlRemoteDatabase<any>, query: SQLWrapper | string): Query {
+  if (isSQLWrapper(query)) {
+    const dialect = (db as unknown as { dialect: MySqlDialect }).dialect;
+    return dialect.sqlToQuery(query as SQL);
+  }
+  return { sql: query, params: [] };
+}
+
+/**
+ * Looks a raw query up in the local cache and, if enabled, in the global cache.
+ * @returns The cached result, or `undefined` on a miss
+ */
+async function readRawQueryCache(
+  sql: Query,
+  options: ForgeSqlOrmOptions,
+  useGlobalCache: boolean,
+): Promise<MySqlRawQueryResult | undefined> {
+  const localCacheResult = await getQueryLocalCacheQuery(sql, options);
+  if (localCacheResult) {
+    return localCacheResult as MySqlRawQueryResult;
+  }
+  if (useGlobalCache) {
+    const cacheResult = await getFromCache({ toSQL: () => sql }, options);
+    if (cacheResult) {
+      return cacheResult as MySqlRawQueryResult;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Saves a raw query result to the local cache and, if enabled, to the global cache.
+ */
+async function writeRawQueryCache(
+  sql: Query,
+  results: MySqlRawQueryResult,
+  options: ForgeSqlOrmOptions,
+  useGlobalCache: boolean,
+  cacheTtl?: number,
+): Promise<void> {
+  await saveQueryLocalCacheQuery(sql, results, options);
+  if (useGlobalCache) {
+    await setCacheResult(
+      { toSQL: () => sql },
+      options,
+      results,
+      cacheTtl ?? options.cacheTTL ?? 120,
+    );
+  }
 }
 
 // ============================================================================

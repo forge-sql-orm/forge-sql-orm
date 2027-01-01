@@ -4,7 +4,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { ForgeSQLMetadata } from "./forgeDriver";
 import { ForgeSqlOperation, ExplainAnalyzeRow } from "../core";
-import { printQueriesWithPlan, withTimeout } from "./sqlUtils";
+import { isReadOnlyQuery, printQueriesWithPlan, withTimeout } from "./sqlUtils";
 import type { PushResult } from "@forge/events";
 import { AsyncEventPrintQuery } from "../async";
 import { getErrorMessage } from "./errorUtils";
@@ -272,6 +272,35 @@ async function printPlansUsingSummaryTables(
 }
 
 /**
+ * Builds the plan section printed under a slow query.
+ *
+ * `EXPLAIN ANALYZE` executes the statement, so it is only used for read-only queries;
+ * re-running a captured INSERT/UPDATE/DELETE would apply the write a second time.
+ * Other statements get a plain `EXPLAIN`, which only builds the plan.
+ * A failure is reported as text so one bad query does not stop diagnostics for the others.
+ *
+ * @param query - The captured query statistic
+ * @param forgeSQLORM - The ForgeSQL operation instance for database access
+ * @returns The text to print after the query header
+ */
+async function describeQueryPlan(
+  query: AsyncEventPrintQuery["statistics"][number],
+  forgeSQLORM: ForgeSqlOperation,
+): Promise<string> {
+  const analyze = forgeSQLORM.analyze();
+  const readOnly = isReadOnlyQuery(query.query);
+  try {
+    const planRows = readOnly
+      ? await analyze.explainAnalyzeRaw(query.query, query.params)
+      : await analyze.explainRaw(query.query, query.params);
+    const planLabel = readOnly ? "Plan" : "Plan (EXPLAIN only, statement not executed)";
+    return `${planLabel}:\n${formatExplainPlan(planRows)}`;
+  } catch (error) {
+    return `Plan unavailable: ${getErrorMessage(error)}`;
+  }
+}
+
+/**
  * Prints query plans for the top slowest queries from the statistics.
  *
  * Sorts queries by execution time and prints the top N queries (based on topQueries option).
@@ -294,19 +323,12 @@ async function printTopQueriesPlans(
     const normalizedQuery = options.normalizeQuery
       ? normalizeSqlForLogging(query.query, forgeSQLORM)
       : query.query;
-    if (options.showSlowestPlans) {
-      const explainAnalyzeRows = await forgeSQLORM
-        .analyze()
-        .explainAnalyzeRaw(query.query, query.params);
-      const formattedPlan = formatExplainPlan(explainAnalyzeRows);
-      // eslint-disable-next-line no-console
-      console.warn(
-        `SQL: ${normalizedQuery} | Time: ${query.metadata.dbExecutionTime} ms\n Plan:\n${formattedPlan}`,
-      );
-    } else {
-      // eslint-disable-next-line no-console
-      console.warn(`SQL: ${normalizedQuery} | Time: ${query.metadata.dbExecutionTime} ms`);
-    }
+    const header = `SQL: ${normalizedQuery} | Time: ${query.metadata.dbExecutionTime} ms`;
+    const plan = options.showSlowestPlans
+      ? `\n ${await describeQueryPlan(query, forgeSQLORM)}`
+      : "";
+    // eslint-disable-next-line no-console
+    console.warn(`${header}${plan}`);
   }
 }
 

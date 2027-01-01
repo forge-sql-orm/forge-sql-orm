@@ -1072,3 +1072,40 @@ export function checkProductionEnvironment(functionName: string): TriggerRespons
   console.log(`${functionName} triggered in ${environmentType}`);
   return null;
 }
+
+/**
+ * Returns the only element of a result set.
+ *
+ * @param rows - Result rows of a query
+ * @returns The single row, or `undefined` when the result is empty
+ * @throws {Error} If more than one row is present
+ */
+export function getOnlyOneRow<T>(rows: T[]): T | undefined {
+  if (!rows.length) {
+    return undefined;
+  }
+  if (rows.length > 1) {
+    throw new Error(`Expected 1 record but returned ${rows.length}`);
+  }
+  return rows[0];
+}
+
+/**
+ * Checks whether a SQL statement is a read-only query that is safe to pass to `EXPLAIN ANALYZE`,
+ * which actually executes the statement.
+ *
+ * - Starts with `SELECT` (optionally parenthesized): accepted.
+ * - Starts with `WITH`: accepted only if it contains no `INSERT`, `UPDATE` or `DELETE` word,
+ *   because a CTE can precede a data-modifying statement. The check is a plain word match, so
+ *   a literal such as `'update'` also rejects the query; a false negative only skips the plan.
+ * - Anything else: rejected.
+ *
+ * @param query - The SQL statement to check
+ * @returns `true` when the statement is considered read-only
+ */
+export function isReadOnlyQuery(query: string): boolean {
+  if (/^\s*(\(\s*)*select\b/i.test(query)) {
+    return true;
+  }
+  return /^\s*with\b/i.test(query) && !/\b(insert|update|delete)\b/i.test(query);
+}
