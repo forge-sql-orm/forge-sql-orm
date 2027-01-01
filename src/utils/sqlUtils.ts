@@ -1072,3 +1072,20 @@ export function checkProductionEnvironment(functionName: string): TriggerRespons
   console.log(`${functionName} triggered in ${environmentType}`);
   return null;
 }
+
+/**
+ * Returns the only element of a result set.
+ *
+ * @param rows - Result rows of a query
+ * @returns The single row, or `undefined` when the result is empty
+ * @throws {Error} If more than one row is present
+ */
+export function getOnlyOneRow<T>(rows: T[]): T | undefined {
+  if (!rows.length) {
+    return undefined;
+  }
+  if (rows.length > 1) {
+    throw new Error(`Expected 1 record but returned ${rows.length}`);
+  }
+  return rows[0];
+}

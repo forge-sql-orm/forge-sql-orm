@@ -1,14 +1,14 @@
 // SPDX-FileCopyrightText: 2025 Vasyl Zakharchenko
 // SPDX-License-Identifier: MIT
 
-import { ForgeSqlOperation, SchemaAnalyzeForgeSql } from "./ForgeSQLQueryBuilder";
+import { SchemaAnalyzeForgeSql } from "./ForgeSQLQueryBuilder";
 import { Query } from "drizzle-orm";
 import {
   ClusterStatementRowCamelCase,
   ExplainAnalyzeRow,
   SlowQueryNormalized,
 } from "./SystemTables";
-import { SqlParameters } from "@forge/sql/out/sql-statement";
+import { executeRawSqlWithoutMetadata } from "../utils/forgeDriver";
 import { AnyMySqlTable } from "drizzle-orm/mysql-core";
 import { getTableName } from "drizzle-orm/table";
 import { DateTime } from "luxon";
@@ -191,14 +191,10 @@ export interface ClusterStatementRow {
  * Provides methods for analyzing query performance, execution plans, and slow queries.
  */
 export class ForgeSQLAnalyseOperation implements SchemaAnalyzeForgeSql {
-  private readonly forgeOperations: ForgeSqlOperation;
-
   /**
    * Creates a new instance of ForgeSQLAnalizeOperation.
-   * @param {ForgeSqlOperation} forgeOperations - The ForgeSQL operations instance
    */
-  constructor(forgeOperations: ForgeSqlOperation) {
-    this.forgeOperations = forgeOperations;
+  constructor() {
     this.mapToCamelCaseClusterStatement = this.mapToCamelCaseClusterStatement.bind(this);
   }
 
@@ -226,9 +222,10 @@ export class ForgeSQLAnalyseOperation implements SchemaAnalyzeForgeSql {
    * @returns {Promise<ExplainAnalyzeRow[]>} The execution plan analysis results
    */
   async explainRaw(query: string, bindParams: unknown[]): Promise<ExplainAnalyzeRow[]> {
-    const results = await this.forgeOperations
-      .fetch()
-      .executeRawSQL<DecodedPlanRow>(`EXPLAIN ${query}`, bindParams as SqlParameters);
+    const results = await executeRawSqlWithoutMetadata<DecodedPlanRow>(
+      `EXPLAIN ${query}`,
+      bindParams,
+    );
     return results.map((row) => this.mapDecodedPlanRow(row));
   }
 
@@ -249,9 +246,10 @@ export class ForgeSQLAnalyseOperation implements SchemaAnalyzeForgeSql {
    * @returns {Promise<ExplainAnalyzeRow[]>} The execution plan analysis results
    */
   async explainAnalyzeRaw(query: string, bindParams: unknown[]): Promise<ExplainAnalyzeRow[]> {
-    const results = await this.forgeOperations
-      .fetch()
-      .executeRawSQL<DecodedPlanRow>(`EXPLAIN ANALYZE ${query}`, bindParams as SqlParameters);
+    const results = await executeRawSqlWithoutMetadata<DecodedPlanRow>(
+      `EXPLAIN ANALYZE ${query}`,
+      bindParams,
+    );
     return results.map((row) => this.mapDecodedPlanRow(row));
   }
 
@@ -407,7 +405,7 @@ export class ForgeSQLAnalyseOperation implements SchemaAnalyzeForgeSql {
    */
   //  CLUSTER_SLOW_QUERY STATISTICS
   async analyzeSlowQueries(): Promise<SlowQueryNormalized[]> {
-    const results = await this.forgeOperations.fetch().executeRawSQL<SlowQueryRaw>(`
+    const results = await executeRawSqlWithoutMetadata<SlowQueryRaw>(`
       SELECT *
       FROM information_schema.slow_query 
       ORDER BY time DESC
@@ -449,9 +447,7 @@ export class ForgeSQLAnalyseOperation implements SchemaAnalyzeForgeSql {
     toDate?: Date,
   ): Promise<ClusterStatementRowCamelCase[]> {
     const { query, params } = this.buildClusterStatementQuery(tables ?? [], fromDate, toDate);
-    const results = await this.forgeOperations
-      .fetch()
-      .executeRawSQL<ClusterStatementRow>(query, params as SqlParameters[]);
+    const results = await executeRawSqlWithoutMetadata<ClusterStatementRow>(query, params);
     return results.map((r) =>
       this.mapToCamelCaseClusterStatement(r as unknown as Record<string, unknown>),
     );

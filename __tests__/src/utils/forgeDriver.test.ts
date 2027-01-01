@@ -4,6 +4,8 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import {
   forgeDriver,
+  executeRawSqlWithoutMetadata,
+  executeRawUpdateSqlWithoutMetadata,
   isUpdateQueryResponse,
   ForgeSQLMetadata,
 } from "../../../src/utils/forgeDriver";
@@ -548,5 +550,56 @@ describe("forgeDriver", () => {
 
       expect(result).toEqual({ rows: [] });
     });
+  });
+});
+
+describe("executeRawSqlWithoutMetadata", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockBindParams.mockReturnThis();
+    mockSqlPrepare.mockReturnValue(createMockSqlStatement());
+  });
+
+  it("binds params natively and returns rows without saving metadata", async () => {
+    mockExecute.mockResolvedValue({ rows: [{ id: 1 }], metadata: {} });
+
+    const rows = await executeRawSqlWithoutMetadata("SELECT * FROM t WHERE a = ? AND b = ?", [
+      1,
+      "x",
+    ]);
+
+    expect(mockSqlPrepare).toHaveBeenCalledWith("SELECT * FROM t WHERE a = ? AND b = ?");
+    expect(mockBindParams).toHaveBeenCalledWith(1, "x");
+    expect(rows).toEqual([{ id: 1 }]);
+    expect(mockSaveMetaDataToContext).not.toHaveBeenCalled();
+  });
+
+  it("does not bind when there are no params", async () => {
+    mockExecute.mockResolvedValue({ rows: [] });
+
+    await expect(executeRawSqlWithoutMetadata("SELECT 1")).resolves.toEqual([]);
+    expect(mockBindParams).not.toHaveBeenCalled();
+  });
+});
+
+describe("executeRawUpdateSqlWithoutMetadata", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockBindParams.mockReturnThis();
+    mockSqlPrepare.mockReturnValue(createMockSqlStatement());
+  });
+
+  it("binds params natively and returns the update response without saving metadata", async () => {
+    const response = { affectedRows: 1, insertId: 0 };
+    mockExecute.mockResolvedValue({ rows: response });
+
+    const result = await executeRawUpdateSqlWithoutMetadata("UPDATE t SET a = ? WHERE id = ?", [
+      "x",
+      1,
+    ]);
+
+    expect(mockBindParams).toHaveBeenCalledWith("x", 1);
+    expect(result).toEqual(response);
+    expect(mockSaveMetaDataToContext).not.toHaveBeenCalled();
   });
 });

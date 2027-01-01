@@ -53,7 +53,7 @@ Start with **`forge-sql-orm`** for any Forge SQL app; add **forge-sql-orm-extra*
 - ✅ **Supports complex SQL queries** with joins and filtering using Drizzle ORM
 - ✅ **Advanced Query Methods**: `selectFrom()`, `selectDistinctFrom()` for all-column queries with field aliasing ([`selectCacheableFrom()` / global cache](forge-sql-orm-extra/README.md) in **forge-sql-orm-extra**)
 - ✅ **Query Execution with Metadata**: `executeWithMetadata()` method for capturing detailed execution metrics including database execution time, response size, and query analysis capabilities with performance monitoring. Supports two modes for query plan printing: TopSlowest mode (default) and SummaryTable mode
-- ✅ **Raw SQL Execution**: `execute()`, `executeDDL()`, and `executeDDLActions()` for direct SQL (local caching; [`executeCacheable()`](forge-sql-orm-extra/README.md) in **forge-sql-orm-extra**)
+- ✅ **Raw SQL Execution**: `execute()`, `executeDDL()`, and `executeDDLActions()` for direct SQL, plus `executeQueryOnlyOne()` for queries that must match at most one row (local caching; [`executeCacheable()`](forge-sql-orm-extra/README.md) in **forge-sql-orm-extra**)
 - ✅ **Common Table Expressions (CTEs)**: `with()` method for complex queries with subqueries
 - ✅ **Schema migration support**, allowing automatic schema evolution
 - ✅ **Automatic entity generation** from MySQL/tidb databases
@@ -215,7 +215,7 @@ await forgeSQL.executeWithLocalContext(async () => {
   const cachedUsersFrom = await forgeSQL.selectFrom(users).where(eq(users.active, true));
 
   // Raw SQL with local caching
-  const rawUsers = await forgeSQL.execute("SELECT id, name FROM users WHERE active = ?", [true]);
+  const rawUsers = await forgeSQL.execute(sql`SELECT id, name FROM users WHERE active = ${true}`);
 });
 ```
 
@@ -413,7 +413,7 @@ await forgeSQL.executeWithLocalContext(async () => {
   const usersFrom = await forgeSQL.selectFrom(users).where(eq(users.active, true));
 
   // Raw SQL with local caching
-  const rawUsers = await forgeSQL.execute("SELECT id, name FROM users WHERE active = ?", [true]);
+  const rawUsers = await forgeSQL.execute(sql`SELECT id, name FROM users WHERE active = ${true}`);
 });
 ```
 
@@ -510,7 +510,7 @@ const usersFrom = await forgeSQL.selectFrom(users).where(eq(users.active, true))
 const usersDistinct = await forgeSQL.selectDistinctFrom(users).where(eq(users.active, true));
 
 // Raw SQL execution
-const rawUsers = await forgeSQL.execute("SELECT * FROM users WHERE active = ?", [true]);
+const rawUsers = await forgeSQL.execute(sql`SELECT * FROM users WHERE active = ${true}`);
 
 // Raw SQL with execution metadata and performance monitoring
 const usersWithMetadata = await forgeSQL.executeWithMetadata(
@@ -610,10 +610,7 @@ const usersDistinct = await forgeSQL.selectDistinctFrom(users)
   .where(eq(users.active, true));
 
 // Raw SQL execution
-const rawUsers = await forgeSQL.execute(
-  "SELECT * FROM users WHERE active = ?",
-  [true]
-);
+const rawUsers = await forgeSQL.execute(sql`SELECT * FROM users WHERE active = ${true}`);
 
 // Raw SQL with execution metadata and performance monitoring
 const usersWithMetadata = await forgeSQL.executeWithMetadata(
@@ -1017,7 +1014,7 @@ const user = await forgeSQL.selectFrom(users).where(eq(users.id, 1));
 const user = await forgeSQL.selectDistinctFrom(users).where(eq(users.id, 1));
 
 // Using forgeSQL.execute() - Execute raw SQL with local caching
-const user = await forgeSQL.execute("SELECT * FROM users WHERE id = ?", [1]);
+const user = await forgeSQL.execute(sql`SELECT * FROM users WHERE id = ${1}`);
 
 // Using forgeSQL.getDrizzleQueryBuilder()
 const user = await forgeSQL.getDrizzleQueryBuilder().select().from(Users).where(eq(Users.id, 1));
@@ -1028,11 +1025,9 @@ const user = await db.select().from(Users).where(eq(Users.id, 1));
 // Returns: { id: 1, name: "John Doe" }
 
 // Using executeQueryOnlyOne for single result with error handling
-const user = await forgeSQL
-  .fetch()
-  .executeQueryOnlyOne(
-    forgeSQL.getDrizzleQueryBuilder().select().from(Users).where(eq(Users.id, 1)),
-  );
+const user = await forgeSQL.executeQueryOnlyOne(
+  forgeSQL.select().from(Users).where(eq(Users.id, 1)),
+);
 // Returns: { id: 1, name: "John Doe" }
 // Throws error if multiple records found
 // Returns undefined if no records found
@@ -1106,9 +1101,8 @@ const uniqueUsers = await db.selectAliasedDistinct({ user: users }).from(users);
 // Returns unique users with aliased fields
 
 // Using executeQueryOnlyOne for unique results
-const userStats = await forgeSQL.fetch().executeQueryOnlyOne(
+const userStats = await forgeSQL.executeQueryOnlyOne(
   forgeSQL
-    .getDrizzleQueryBuilder()
     .select({
       totalUsers: sql`COUNT(*) as \`totalUsers\``,
       uniqueNames: sql`COUNT(DISTINCT name) as \`uniqueNames\``,
@@ -1122,14 +1116,11 @@ const userStats = await forgeSQL.fetch().executeQueryOnlyOne(
 ### Raw SQL Queries
 
 ```js
-// Using executeRawSQL for direct SQL queries
-const users = await forgeSQL
-  .fetch()
-  .executeRawSQL<Users>("SELECT * FROM users");
+// Using execute() for direct SQL queries (rows are in result[0])
+const [users] = await forgeSQL.execute<Users[]>(sql`SELECT * FROM users`);
 
 // Using execute() for raw SQL with local caching
-const users = await forgeSQL
-  .execute("SELECT * FROM users WHERE active = ?", [true]);
+const users = await forgeSQL.execute(sql`SELECT * FROM users WHERE active = ${true}`);
 
 // Using executeWithMetadata() for capturing execution metrics and performance monitoring
 const usersWithMetadata = await forgeSQL.executeWithMetadata(
@@ -1193,7 +1184,7 @@ await forgeSQL.executeDDLActions(async () => {
 
 // Using execute() with complex queries
 const userStats = await forgeSQL
-  .execute(`
+  .execute(sql`
     SELECT
       u.id,
       u.name,
@@ -1201,9 +1192,9 @@ const userStats = await forgeSQL
       SUM(o.amount) as total_amount
     FROM users u
     LEFT JOIN orders o ON u.id = o.user_id
-    WHERE u.active = ?
+    WHERE u.active = ${true}
     GROUP BY u.id, u.name
-  `, [true]);
+  `);
 ```
 
 ## Modify Operations
@@ -2442,7 +2433,7 @@ const users = await forgeSQL.selectFrom(Users).where(eq(Users.active, true));
 const usersDistinct = await forgeSQL.selectDistinctFrom(Users).where(eq(Users.active, true));
 
 // ✅ Raw SQL execution with local caching
-const rawUsers = await forgeSQL.execute("SELECT * FROM users WHERE active = ?", [true]);
+const rawUsers = await forgeSQL.execute(sql`SELECT * FROM users WHERE active = ${true}`);
 
 // Global cache: use forge-sql-orm-extra — see forge-sql-orm-extra/README.md
 

@@ -253,3 +253,49 @@ export const forgeDriver = async (
   // Handle all method (SELECT)
   return await processAllMethod(query, params);
 };
+
+/**
+ * Executes a raw SQL statement directly through `@forge/sql`, binding params natively,
+ * and returns the result rows as objects keyed by column name.
+ *
+ * Deliberately bypasses the Drizzle driver path ({@link forgeDriver}): nothing is saved to
+ * the metadata context, so diagnostic queries (EXPLAIN, slow query analysis) are not recorded
+ * in the statistics that `printQueriesWithPlan` iterates over.
+ *
+ * @template T - The row type
+ * @param query - The raw SQL statement with `?` placeholders
+ * @param params - Values bound to the placeholders, in order
+ * @returns The result rows
+ */
+export async function executeRawSqlWithoutMetadata<T>(
+  query: string,
+  params: unknown[] = [],
+): Promise<T[]> {
+  const statement = sql.prepare<T>(query);
+  if (params.length) {
+    statement.bindParams(...params);
+  }
+  const result = await statement.execute();
+  return result.rows as T[];
+}
+
+/**
+ * Executes a raw SQL modification statement (INSERT/UPDATE/DELETE) directly through
+ * `@forge/sql`, binding params natively. Like {@link executeRawSqlWithoutMetadata}, it bypasses
+ * the Drizzle driver path and records nothing in the metadata context.
+ *
+ * @param query - The raw SQL statement with `?` placeholders
+ * @param params - Values bound to the placeholders, in order
+ * @returns The update response containing affected rows
+ */
+export async function executeRawUpdateSqlWithoutMetadata(
+  query: string,
+  params: unknown[] = [],
+): Promise<UpdateQueryResponse> {
+  const statement = sql.prepare<UpdateQueryResponse>(query);
+  if (params.length) {
+    statement.bindParams(...params);
+  }
+  const result = await statement.execute();
+  return result.rows;
+}

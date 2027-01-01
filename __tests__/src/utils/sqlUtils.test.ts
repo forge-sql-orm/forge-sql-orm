@@ -16,6 +16,7 @@ import {
   handleErrorsWithPlan,
   slowQueryPerHours,
   checkProductionEnvironment,
+  getOnlyOneRow,
 } from "../../../src";
 import { DateTime, Settings } from "luxon";
 import { int, mysqlTable, varchar, text, primaryKey } from "drizzle-orm/mysql-core";
@@ -1067,5 +1068,19 @@ describe("transformValue", () => {
         "testFunction is allowed only in DEVELOPMENT and STAGING environments (current: unknown)",
       );
     });
+  });
+});
+
+describe("getOnlyOneRow", () => {
+  it("returns undefined for an empty result", () => {
+    expect(getOnlyOneRow([])).toBeUndefined();
+  });
+
+  it("returns the single row", () => {
+    expect(getOnlyOneRow([{ id: 1 }])).toEqual({ id: 1 });
+  });
+
+  it("throws when more than one row is present", () => {
+    expect(() => getOnlyOneRow([1, 2])).toThrow("Expected 1 record but returned 2");
   });
 });

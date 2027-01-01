@@ -44,14 +44,12 @@ async function getCurrentUserInfo(): Promise<{ accountId: string; displayName: s
 }
 
 async function fetchCheckList(issueId: string): Promise<CheckListData | null> {
-  const result = await forgeSQL
-    .fetch()
-    .executeQueryOnlyOne(
-      forgeSQL
-        .select({ issueCheckList })
-        .from(issueCheckList)
-        .where(eq(issueCheckList.issueId, issueId)),
-    );
+  const result = await forgeSQL.executeQueryOnlyOne(
+    forgeSQL
+      .select({ issueCheckList })
+      .from(issueCheckList)
+      .where(eq(issueCheckList.issueId, issueId)),
+  );
 
   if (!result?.issueCheckList) {
     return null;
