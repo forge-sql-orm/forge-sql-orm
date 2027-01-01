@@ -448,7 +448,7 @@ const optimizedData = await forgeSQL.executeWithLocalCacheContextAndReturnValue(
   const cachedUsersFrom = await forgeSQL.selectFrom(users).where(eq(users.active, true));
 
   // Raw SQL with local caching
-  const rawUsers = await forgeSQL.execute("SELECT id, name FROM users WHERE active = ?", [true]);
+  const rawUsers = await forgeSQL.execute(sql`SELECT id, name FROM users WHERE active = ${true}`);
 
   // Insert operation - evicts local cache
   await forgeSQL.insert(users).values({ name: "New User", active: true });
@@ -655,12 +655,12 @@ await forgeSQL.executeWithLocalContext(async () => {
   const cachedUsersFrom = await forgeSQL.selectFrom(users).where(eq(users.active, true));
 
   // Using execute() with local caching
-  const rawUsers = await forgeSQL.execute("SELECT id, name FROM users WHERE active = ?", [true]);
+  const rawUsers = await forgeSQL.execute(sql`SELECT id, name FROM users WHERE active = ${true}`);
 
   // This will use local cache (no database call)
-  const cachedRawUsers = await forgeSQL.execute("SELECT id, name FROM users WHERE active = ?", [
-    true,
-  ]);
+  const cachedRawUsers = await forgeSQL.execute(
+    sql`SELECT id, name FROM users WHERE active = ${true}`,
+  );
 
   // Raw SQL with execution metadata and performance monitoring
   const usersWithMetadata = await forgeSQL.executeWithMetadata(
@@ -732,21 +732,19 @@ const userResolver = async (req) => {
 
     // Get user's profile using raw SQL with execute()
     const profile = await forgeSQL.execute(
-      "SELECT id, bio, avatar FROM profiles WHERE user_id = ?",
-      [args.userId],
+      sql`SELECT id, bio, avatar FROM profiles WHERE user_id = ${args.userId}`,
     );
 
     // Get user statistics using complex raw SQL
     const stats = await forgeSQL.execute(
-      `
+      sql`
       SELECT 
         COUNT(o.id) as total_orders,
         SUM(o.amount) as total_spent,
         AVG(o.amount) as avg_order_value
       FROM orders o 
-      WHERE o.user_id = ? AND o.status = 'completed'
+      WHERE o.user_id = ${args.userId} AND o.status = 'completed'
     `,
-      [args.userId],
     );
 
     // If any of these queries are repeated within the same resolver,
