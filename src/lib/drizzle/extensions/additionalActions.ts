@@ -34,6 +34,7 @@ import {
 import { clearCache, getFromCache, setCacheResult, isReadOnlyQuery } from "../../../utils";
 import {
   cacheApplicationContext,
+  clearLocalCacheContext,
   evictLocalCacheQuery,
   getQueryLocalCacheQuery,
   saveQueryLocalCacheQuery,
@@ -799,6 +800,12 @@ const DEFAULT_OPTIONS: ForgeSqlOrmOptions = {
  * Only read-only queries (see `isReadOnlyQuery`) are looked up in or saved to the caches.
  * Writes and DDL always run against the database: a cached response would make a repeated
  * statement such as `UPDATE counters SET n = n + 1` silently run only once.
+ *
+ * A write or DDL statement also clears the local cache context, so a read that follows it is not
+ * served from a stale entry.
+ *
+ * With `useGlobalCache` (`executeQueryCacheable`) the executor accepts only read-only queries and
+ * throws for anything else, since a cacheable write has no meaning.
  */
 function createRawQueryExecutor(
   db: MySqlRemoteDatabase<any>,
@@ -812,19 +819,30 @@ function createRawQueryExecutor(
     const sql = toRawQuery(db, query);
     const cacheable = isReadOnlyQuery(sql.sql);
 
-    if (cacheable) {
-      const cached = await readRawQueryCache(sql, options, useGlobalCache);
-      if (cached) {
-        return cached;
+    if (useGlobalCache && !cacheable) {
+      throw new Error(
+        "executeCacheable accepts only read-only queries (SELECT, or WITH without INSERT/UPDATE/DELETE). Use execute() for other statements.",
+      );
+    }
+
+    if (!cacheable) {
+      // A write or DDL changes data that cached reads may hold, and the affected tables are
+      // unknown for raw SQL, so the local cache is cleared, also when the statement fails
+      // (it may still have been applied).
+      try {
+        return await db.execute<T>(query);
+      } finally {
+        await clearLocalCacheContext();
       }
     }
 
-    const results = await db.execute<T>(query);
-
-    if (cacheable) {
-      await writeRawQueryCache(sql, results, options, useGlobalCache, cacheTtl);
+    const cached = await readRawQueryCache(sql, options, useGlobalCache);
+    if (cached) {
+      return cached;
     }
 
+    const results = await db.execute<T>(query);
+    await writeRawQueryCache(sql, results, options, useGlobalCache, cacheTtl);
     return results;
   };
 }

@@ -797,6 +797,7 @@ class ForgeSQLORMCacheImpl implements ForgeSqlOperationExt {
    * @param query - The SQL query to execute (SQLWrapper or string)
    * @param cacheTtl - Optional cache TTL override (defaults to global cache TTL)
    * @returns Promise with query results
+   * @throws {Error} If the query is not read-only (`SELECT`, or `WITH` without `INSERT`/`UPDATE`/`DELETE`); use `execute()` for other statements
    * @example
    * ```typescript
    * // Using SQLWrapper with custom TTL
@@ -1431,6 +1432,7 @@ class ForgeSQLORMExt implements ForgeSqlOperationExt {
    * @param query - The SQL query to execute (SQLWrapper or string)
    * @param cacheTtl - Optional cache TTL override (defaults to global cache TTL)
    * @returns Promise with query results
+   * @throws {Error} If the query is not read-only (`SELECT`, or `WITH` without `INSERT`/`UPDATE`/`DELETE`); use `execute()` for other statements
    * @example
    * ```typescript
    * // Using SQLWrapper with custom TTL
