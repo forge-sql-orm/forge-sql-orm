@@ -424,7 +424,7 @@ export interface QueryBuilderForgeSql {
    * Only read-only queries (`SELECT`, or `WITH` without `INSERT`/`UPDATE`/`DELETE`) are cached;
    * writes and DDL always run against the database and clear the local cache once they finish.
    * This is best effort, not a consistency guarantee: a write that times out on the driver side
-   * may still commit later, and a read that was already in flight can store its result after the
+   * may still be applied later, and a read that was already in flight can store its result after the
    * cache was cleared. Either case can leave a stale entry until the invocation ends.
    *
    * @param query - The SQL query to execute (SQLWrapper or string)
@@ -873,7 +873,7 @@ export interface ForgeSqlOrmOptions {
    * (negative, `NaN`, `Infinity`) fall back to the default.
    *
    * A timeout does not cancel the query that is already running. A timed-out write may still be
-   * committed, so its outcome is unknown; the library does not retry queries.
+   * applied, so its outcome is unknown; the library does not retry queries.
    */
   queryTimeoutMs?: number;
   /** Default Cache TTL (Time To Live) in seconds */
