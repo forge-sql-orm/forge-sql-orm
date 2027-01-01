@@ -121,6 +121,36 @@ describe("ForgeSQLAnalizeOperation", () => {
     });
   });
 
+  describe("raw SQL logging", () => {
+    it("logs the SQL text, without params, for every analysis query when logRawSqlQuery is enabled", async () => {
+      const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
+      execute.mockResolvedValue({ rows: [] });
+      const logged = new ForgeSQLAnalyseOperation({ logRawSqlQuery: true });
+
+      await logged.explainRaw("SELECT * FROM t1 WHERE id = ?", ["secret"]);
+      await logged.explainAnalyzeRaw("SELECT * FROM t1 WHERE id = ?", ["secret"]);
+      await logged.analyzeSlowQueries();
+      await logged.analyzeQueriesHistoryRaw(["t1"]);
+
+      const messages = debug.mock.calls.map((call) => String(call[0]));
+      expect(messages).toHaveLength(4);
+      expect(messages.every((m) => m.startsWith("Executing with SQL "))).toBe(true);
+      expect(messages.join("\n")).not.toContain("secret");
+      debug.mockRestore();
+    });
+
+    it("does not log when logRawSqlQuery is disabled", async () => {
+      const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
+      execute.mockResolvedValue({ rows: [] });
+
+      await analyzeOperation.explainRaw("SELECT 1", []);
+      await analyzeOperation.explainAnalyzeRaw("SELECT 1", []);
+
+      expect(debug).not.toHaveBeenCalled();
+      debug.mockRestore();
+    });
+  });
+
   describe("explainAnalyzeRaw write protection", () => {
     it.each([
       "UPDATE t1 SET a = 1",

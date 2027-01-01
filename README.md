@@ -192,6 +192,7 @@ Best for: Simple Modify operations without optimistic locking. Note that you nee
 
 ```typescript
 import ForgeSQL from "forge-sql-orm";
+import { sql } from "drizzle-orm";
 const forgeSQL = new ForgeSQL();
 
 // Optimize repeated queries within a single invocation
@@ -490,6 +491,7 @@ If you prefer to use Drizzle ORM with the additional features of Forge-SQL-ORM (
 
 ```typescript
 import ForgeSQL from "forge-sql-orm";
+import { sql } from "drizzle-orm";
 const forgeSQL = new ForgeSQL();
 
 // Versioned operations (recommended)
@@ -591,6 +593,7 @@ If you prefer to use Drizzle ORM directly without the additional features of For
 ```typescript
 import { drizzle } from "drizzle-orm/mysql-proxy";
 import { forgeDriver, patchDbWithSelectAliased } from "forge-sql-orm";
+import { sql } from "drizzle-orm";
 
 // Initialize drizzle with the custom driver and patch it for aliased selects
 const db = patchDbWithSelectAliased(drizzle(forgeDriver));

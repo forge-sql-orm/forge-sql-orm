@@ -229,6 +229,7 @@ export class ForgeSQLAnalyseOperation implements SchemaAnalyzeForgeSql {
     const results = await executeRawSqlWithoutMetadata<DecodedPlanRow>(
       `EXPLAIN ${query}`,
       bindParams,
+      this.options.logRawSqlQuery,
     );
     return results.map((row) => this.mapDecodedPlanRow(row));
   }
@@ -261,6 +262,7 @@ export class ForgeSQLAnalyseOperation implements SchemaAnalyzeForgeSql {
     const results = await executeRawSqlWithoutMetadata<DecodedPlanRow>(
       `EXPLAIN ANALYZE ${query}`,
       bindParams,
+      this.options.logRawSqlQuery,
     );
     return results.map((row) => this.mapDecodedPlanRow(row));
   }

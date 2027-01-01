@@ -345,7 +345,7 @@ modules:
 import ForgeSQL from "forge-sql-orm-extra";
 
 import { clearCacheSchedulerTrigger } from "forge-sql-orm-extra";
-import { getTableColumns } from "drizzle-orm";
+import { getTableColumns, sql } from "drizzle-orm";
 
 const forgeSQL = new ForgeSQL({
   cacheEntityName: "cache",
