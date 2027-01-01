@@ -49,7 +49,7 @@
     "dotenv": "^18.0.10",
     "drizzle-kit": "^0.31.11",
     "drizzle-orm": "^0.45.4",
-    "forge-sql-orm": "^2.2.9",
+    "forge-sql-orm": "^2.3.0",
     "inquirer": "^16.0.3",
     "mysql2": "^3.27.0",
     "reflect-metadata": "^0.2.2",
