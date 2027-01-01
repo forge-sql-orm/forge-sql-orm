@@ -422,8 +422,10 @@ export interface QueryBuilderForgeSql {
    * This method provides local caching for raw SQL queries within the current invocation context.
    * Results are cached locally and will be returned from cache on subsequent identical queries.
    * Only read-only queries (`SELECT`, or `WITH` without `INSERT`/`UPDATE`/`DELETE`) are cached;
-   * writes and DDL always run against the database and clear the local cache, so a read that
-   * follows a raw write is not served from a stale entry.
+   * writes and DDL always run against the database and clear the local cache once they finish.
+   * This is best effort, not a consistency guarantee: a write that times out on the driver side
+   * may still commit later, and a read that was already in flight can store its result after the
+   * cache was cleared. Either case can leave a stale entry until the invocation ends.
    *
    * @param query - The SQL query to execute (SQLWrapper or string)
    * @returns Promise with query results
