@@ -4,7 +4,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { ForgeSQLMetadata } from "./forgeDriver";
 import { ForgeSqlOperation, ExplainAnalyzeRow } from "../core";
-import { printQueriesWithPlan, withTimeout } from "./sqlUtils";
+import { isReadOnlyQuery, printQueriesWithPlan, withTimeout } from "./sqlUtils";
 import type { PushResult } from "@forge/events";
 import { AsyncEventPrintQuery } from "../async";
 import { getErrorMessage } from "./errorUtils";
@@ -295,14 +295,25 @@ async function printTopQueriesPlans(
       ? normalizeSqlForLogging(query.query, forgeSQLORM)
       : query.query;
     if (options.showSlowestPlans) {
-      const explainAnalyzeRows = await forgeSQLORM
-        .analyze()
-        .explainAnalyzeRaw(query.query, query.params);
-      const formattedPlan = formatExplainPlan(explainAnalyzeRows);
-      // eslint-disable-next-line no-console
-      console.warn(
-        `SQL: ${normalizedQuery} | Time: ${query.metadata.dbExecutionTime} ms\n Plan:\n${formattedPlan}`,
-      );
+      // EXPLAIN ANALYZE executes the statement, so it is only used for read-only queries;
+      // re-running a captured INSERT/UPDATE/DELETE would apply the write a second time.
+      // Other statements get a plain EXPLAIN, which only builds the plan.
+      const analyze = forgeSQLORM.analyze();
+      const readOnly = isReadOnlyQuery(query.query);
+      const header = `SQL: ${normalizedQuery} | Time: ${query.metadata.dbExecutionTime} ms`;
+      try {
+        const planRows = readOnly
+          ? await analyze.explainAnalyzeRaw(query.query, query.params)
+          : await analyze.explainRaw(query.query, query.params);
+        const formattedPlan = formatExplainPlan(planRows);
+        const planLabel = readOnly ? "Plan" : "Plan (EXPLAIN only, statement not executed)";
+        // eslint-disable-next-line no-console
+        console.warn(`${header}\n ${planLabel}:\n${formattedPlan}`);
+      } catch (error) {
+        // A failed plan for one query must not stop diagnostics for the remaining queries.
+        // eslint-disable-next-line no-console
+        console.warn(`${header}\n Plan unavailable: ${getErrorMessage(error)}`);
+      }
     } else {
       // eslint-disable-next-line no-console
       console.warn(`SQL: ${normalizedQuery} | Time: ${query.metadata.dbExecutionTime} ms`);

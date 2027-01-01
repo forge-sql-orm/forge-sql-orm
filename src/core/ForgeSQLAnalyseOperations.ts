@@ -8,7 +8,7 @@ import {
   ExplainAnalyzeRow,
   SlowQueryNormalized,
 } from "./SystemTables";
-import { executeRawSqlWithoutMetadata } from "../utils/forgeDriver";
+import { executeRawSqlWithoutMetadata, isReadOnlyQuery } from "../utils";
 import { AnyMySqlTable } from "drizzle-orm/mysql-core";
 import { getTableName } from "drizzle-orm/table";
 import { DateTime } from "luxon";
@@ -245,11 +245,19 @@ export class ForgeSQLAnalyseOperation implements SchemaAnalyzeForgeSql {
 
   /**
    * Executes EXPLAIN ANALYZE on a raw SQL query.
+   * EXPLAIN ANALYZE executes the statement, so only read-only queries are accepted
+   * (see `isReadOnlyQuery`); use `explainRaw` for a plan of any other statement.
    * @param {string} query - The SQL query to analyze
    * @param {unknown[]} bindParams - The query parameters
    * @returns {Promise<ExplainAnalyzeRow[]>} The execution plan analysis results
+   * @throws {Error} If the query is not a read-only query
    */
   async explainAnalyzeRaw(query: string, bindParams: unknown[]): Promise<ExplainAnalyzeRow[]> {
+    if (!isReadOnlyQuery(query)) {
+      throw new Error(
+        "EXPLAIN ANALYZE executes the statement, so it is allowed only for read-only queries (SELECT, or WITH without INSERT/UPDATE/DELETE). Use explainRaw() to get a plan without executing it.",
+      );
+    }
     const results = await executeRawSqlWithoutMetadata<DecodedPlanRow>(
       `EXPLAIN ANALYZE ${query}`,
       bindParams,

@@ -696,16 +696,20 @@ export interface SchemaAnalyzeForgeSql {
 
   /**
    * Executes EXPLAIN ANALYZE on a Drizzle query.
+   * EXPLAIN ANALYZE executes the statement, so only read-only queries are accepted.
    * @param {{ toSQL: () => Query }} query - The Drizzle query to analyze
    * @returns {Promise<ExplainAnalyzeRow[]>} The execution plan analysis results
+   * @throws {Error} If the query is not a read-only query (use `explain` instead)
    */
   explainAnalyze(query: { toSQL: () => Query }): Promise<ExplainAnalyzeRow[]>;
 
   /**
    * Executes EXPLAIN ANALYZE on a raw SQL query.
+   * EXPLAIN ANALYZE executes the statement, so only read-only queries are accepted.
    * @param {string} query - The SQL query to analyze
    * @param {unknown[]} bindParams - The query parameters
    * @returns {Promise<ExplainAnalyzeRow[]>} The execution plan analysis results
+   * @throws {Error} If the query is not a read-only query (use `explainRaw` instead)
    */
   explainAnalyzeRaw(query: string, bindParams: unknown[]): Promise<ExplainAnalyzeRow[]>;
 

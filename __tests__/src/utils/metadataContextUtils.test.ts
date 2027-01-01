@@ -17,7 +17,9 @@ import { Queue, PushResult } from "@forge/events";
 
 // Mock dependencies
 const mockWithTimeout = vi.fn();
-vi.mock("../../../src/utils/sqlUtils", () => ({
+vi.mock("../../../src/utils/sqlUtils", async (importOriginal) => ({
+  isReadOnlyQuery: (await importOriginal<typeof import("../../../src/utils/sqlUtils")>())
+    .isReadOnlyQuery,
   printQueriesWithPlan: vi.fn(),
   withTimeout: (...args: any[]) => mockWithTimeout(...args),
 }));
@@ -45,6 +47,7 @@ describe("metadataContextUtils", () => {
   let mockForgeSQLORM: ForgeSqlOperation;
   let mockAnalyze: {
     explainAnalyzeRaw: ReturnType<typeof vi.fn>;
+    explainRaw: ReturnType<typeof vi.fn>;
   };
   let mockContext: MetadataQueryContext;
   let consoleWarnSpy: ReturnType<typeof vi.spyOn>;
@@ -58,6 +61,7 @@ describe("metadataContextUtils", () => {
     // Mock ForgeSQLORM
     mockAnalyze = {
       explainAnalyzeRaw: vi.fn(),
+      explainRaw: vi.fn(),
     };
     mockForgeSQLORM = {
       analyze: vi.fn().mockReturnValue(mockAnalyze),
@@ -214,6 +218,43 @@ describe("metadataContextUtils", () => {
         topQueries: 1,
       };
       mockAnalyze.explainAnalyzeRaw.mockResolvedValue(mockExplainPlan);
+    });
+
+    it("should use plain EXPLAIN instead of EXPLAIN ANALYZE for write statements", async () => {
+      mockAnalyze.explainRaw.mockResolvedValue(mockExplainPlan);
+      await saveMetaDataToContext(
+        "UPDATE users SET name = ? WHERE id = ?",
+        ["a", 1],
+        mockMetadata3,
+      );
+
+      await mockContext.printQueriesWithPlan();
+
+      expect(mockAnalyze.explainAnalyzeRaw).not.toHaveBeenCalled();
+      expect(mockAnalyze.explainRaw).toHaveBeenCalledWith(
+        "UPDATE users SET name = ? WHERE id = ?",
+        ["a", 1],
+      );
+      expect(consoleWarnSpy).toHaveBeenCalledWith(
+        expect.stringContaining("Plan (EXPLAIN only, statement not executed)"),
+      );
+    });
+
+    it("should keep printing when a plan cannot be built", async () => {
+      mockContext.options = { mode: "TopSlowest", topQueries: 2 };
+      mockAnalyze.explainAnalyzeRaw
+        .mockRejectedValueOnce(new Error("plan failed"))
+        .mockResolvedValueOnce(mockExplainPlan);
+      await saveMetaDataToContext("SELECT * FROM users", [], mockMetadata1);
+      await saveMetaDataToContext("SELECT * FROM products", [], mockMetadata3);
+
+      await expect(mockContext.printQueriesWithPlan()).resolves.toBeUndefined();
+
+      expect(mockAnalyze.explainAnalyzeRaw).toHaveBeenCalledTimes(2);
+      expect(consoleWarnSpy).toHaveBeenCalledWith(
+        expect.stringContaining("Plan unavailable: plan failed"),
+      );
+      expect(consoleWarnSpy).toHaveBeenCalledWith(expect.stringContaining("Plan:\n"));
     });
 
     it("should print top slowest query plan", async () => {

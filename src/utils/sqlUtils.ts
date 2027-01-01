@@ -1089,3 +1089,23 @@ export function getOnlyOneRow<T>(rows: T[]): T | undefined {
   }
   return rows[0];
 }
+
+/**
+ * Checks whether a SQL statement is a read-only query that is safe to pass to `EXPLAIN ANALYZE`,
+ * which actually executes the statement.
+ *
+ * - Starts with `SELECT` (optionally parenthesized): accepted.
+ * - Starts with `WITH`: accepted only if it contains no `INSERT`, `UPDATE` or `DELETE` word,
+ *   because a CTE can precede a data-modifying statement. The check is a plain word match, so
+ *   a literal such as `'update'` also rejects the query; a false negative only skips the plan.
+ * - Anything else: rejected.
+ *
+ * @param query - The SQL statement to check
+ * @returns `true` when the statement is considered read-only
+ */
+export function isReadOnlyQuery(query: string): boolean {
+  if (/^\s*(\(\s*)*select\b/i.test(query)) {
+    return true;
+  }
+  return /^\s*with\b/i.test(query) && !/\b(insert|update|delete)\b/i.test(query);
+}

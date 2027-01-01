@@ -17,6 +17,10 @@ preserved verbatim. The project follows [Semantic Versioning](https://semver.org
 
 - `forgeSQL.fetch()` (`executeQueryOnlyOne`, `executeRawSQL`, `executeRawUpdateSQL`) is deprecated: it calls `@forge/sql` directly and bypasses the driver's observability. Use the new `forgeSQL.executeQueryOnlyOne(query)` and `forgeSQL.execute(sql\`...\`)` instead.
 
+🐛 Bug fixes
+
+- The query plan printer (`executeWithMetadata` with `showSlowestPlans`) no longer runs `EXPLAIN ANALYZE` for `INSERT`, `UPDATE` and `DELETE`. `EXPLAIN ANALYZE` executes the statement, so a captured write could be applied a second time. For such statements it prints a plain `EXPLAIN` plan, which does not execute them. `analyze().explainAnalyze()` and `explainAnalyzeRaw()` now throw for statements that are not read-only (`SELECT`, or `WITH` without `INSERT`/`UPDATE`/`DELETE`); use `explain()` / `explainRaw()` for those.
+
 🔧 Changes
 
 - `fetchSchemaWebTrigger` no longer uses `SHOW CREATE TABLE` (rejected by Forge SQL). It builds `CREATE TABLE` from `INFORMATION_SCHEMA` instead. Table options and column collation are not included, and expression indexes are skipped.

@@ -121,6 +121,35 @@ describe("ForgeSQLAnalizeOperation", () => {
     });
   });
 
+  describe("explainAnalyzeRaw write protection", () => {
+    it.each([
+      "UPDATE t1 SET a = 1",
+      "DELETE FROM t1",
+      "INSERT INTO t1 VALUES (1)",
+      "WITH a AS (SELECT 1) DELETE FROM t1",
+    ])("rejects %s without executing it", async (query) => {
+      await expect(analyzeOperation.explainAnalyzeRaw(query, [])).rejects.toThrow(
+        "only for read-only queries",
+      );
+      expect(prepare).not.toHaveBeenCalled();
+    });
+
+    it("rejects writes passed through explainAnalyze()", async () => {
+      await expect(
+        analyzeOperation.explainAnalyze({
+          toSQL: () => ({ sql: "UPDATE t1 SET a = ?", params: [1] }),
+        }),
+      ).rejects.toThrow("only for read-only queries");
+      expect(prepare).not.toHaveBeenCalled();
+    });
+
+    it("still allows explainRaw for writes (no execution)", async () => {
+      execute.mockResolvedValue({ rows: [] });
+      await analyzeOperation.explainRaw("UPDATE t1 SET a = 1", []);
+      expect(prepare).toHaveBeenCalledWith("EXPLAIN UPDATE t1 SET a = 1");
+    });
+  });
+
   describe("decodedPlan", () => {
     it("should decode a plan string into structured data", () => {
       const planString = `id\testRows\tactRows\ttask\taccess object\texecution info\toperator info\tmemory\tdisk
