@@ -17,6 +17,11 @@ preserved verbatim. The project follows [Semantic Versioning](https://semver.org
 
 - `forgeSQL.fetch()` (`executeQueryOnlyOne`, `executeRawSQL`, `executeRawUpdateSQL`) is deprecated: it calls `@forge/sql` directly and bypasses the driver's observability. Use the new `forgeSQL.executeQueryOnlyOne(query)` and `forgeSQL.execute(sql\`...\`)` instead.
 
+✨ New features
+
+- New option `queryTimeoutMs` (default `10000`): how long the driver waits for a Forge SQL query before failing it. `0` disables the driver timeout, so the query ends only when Atlassian Forge SQL closes the connection or a platform timeout fires. A timeout does not cancel the running query, so a timed-out write may still be committed, and the library never retries queries.
+- New `forgeSQL.executeQueryOnlyOne(query)`: returns the only row of a select (or `undefined`) and throws if more than one row is returned.
+
 🐛 Bug fixes
 
 - The query plan printer (`executeWithMetadata` with `showSlowestPlans`) no longer runs `EXPLAIN ANALYZE` for `INSERT`, `UPDATE` and `DELETE`. `EXPLAIN ANALYZE` executes the statement, so a captured write could be applied a second time. For such statements it prints a plain `EXPLAIN` plan, which does not execute them. `analyze().explainAnalyze()` and `explainAnalyzeRaw()` now throw for statements that are not read-only (`SELECT`, or `WITH` without `INSERT`/`UPDATE`/`DELETE`); use `explain()` / `explainRaw()` for those.

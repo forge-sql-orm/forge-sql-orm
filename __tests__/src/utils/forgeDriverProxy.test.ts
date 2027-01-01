@@ -57,7 +57,7 @@ describe("forgeDriverProxy", () => {
       const result = await proxiedDriver("SELECT * FROM users", [], "all");
 
       expect(result).toEqual({ rows: [{ id: 1, name: "Test" }] });
-      expect(mockForgeDriver).toHaveBeenCalledWith("SELECT * FROM users", [], "all");
+      expect(mockForgeDriver).toHaveBeenCalledWith("SELECT * FROM users", [], "all", undefined);
     });
 
     it("should handle timeout errors and analyze query", async () => {
@@ -203,7 +203,17 @@ describe("forgeDriverProxy", () => {
         "UPDATE users SET name = ?",
         ["John"],
         "execute",
+        undefined,
       );
+    });
+
+    it("should pass queryTimeoutMs through to the driver", async () => {
+      mockForgeDriver.mockResolvedValue({ rows: [] });
+
+      proxiedDriver = createForgeDriverProxy(mockForgeSqlOperation, false, 0);
+      await proxiedDriver("SELECT 1", [], "all");
+
+      expect(mockForgeDriver).toHaveBeenCalledWith("SELECT 1", [], "all", 0);
     });
 
     it("should not analyze query for non-timeout, non-memory errors", async () => {

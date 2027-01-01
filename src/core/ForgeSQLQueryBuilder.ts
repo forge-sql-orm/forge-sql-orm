@@ -856,6 +856,19 @@ export interface ForgeSqlOrmOptions {
   logCache?: boolean;
   /** Whether to disable optimistic locking for update operations */
   disableOptimisticLocking?: boolean;
+  /**
+   * Max time in milliseconds the driver waits for a Forge SQL query before failing it.
+   * Defaults to `10000`. Forge SQL documents its own limit of about 5 seconds, so the default is a
+   * safety net above it.
+   *
+   * `0` disables the driver timeout: the query then ends only when Atlassian Forge SQL closes the
+   * connection, or when the resolver or another platform timeout fires. Invalid values (negative,
+   * `NaN`) fall back to the default.
+   *
+   * A timeout does not cancel the query that is already running. A timed-out write may still be
+   * committed, so its outcome is unknown; the library does not retry queries.
+   */
+  queryTimeoutMs?: number;
   /** Default Cache TTL (Time To Live) in seconds */
   cacheTTL?: number;
 

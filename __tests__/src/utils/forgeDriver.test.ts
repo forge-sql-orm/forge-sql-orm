@@ -6,6 +6,8 @@ import {
   forgeDriver,
   executeRawSqlWithoutMetadata,
   executeRawUpdateSqlWithoutMetadata,
+  resolveQueryTimeoutMs,
+  DEFAULT_QUERY_TIMEOUT_MS,
   isUpdateQueryResponse,
   ForgeSQLMetadata,
 } from "../../../src/utils/forgeDriver";
@@ -630,5 +632,60 @@ describe("raw SQL logging without metadata", () => {
 
     expect(debug).not.toHaveBeenCalled();
     debug.mockRestore();
+  });
+});
+
+describe("queryTimeoutMs", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetOperationType.mockResolvedValue("DML");
+    mockBindParams.mockReturnThis();
+    mockSqlPrepare.mockReturnValue(createMockSqlStatement());
+    mockWithTimeout.mockImplementation(async (promise) => promise);
+    mockExecute.mockResolvedValue({ rows: [], metadata: {} });
+  });
+
+  it("uses the 10 second default", async () => {
+    await forgeDriver("SELECT 1", [], "all");
+
+    expect(DEFAULT_QUERY_TIMEOUT_MS).toBe(10000);
+    expect(mockWithTimeout).toHaveBeenCalledWith(expect.anything(), expect.any(String), 10000);
+  });
+
+  it("uses a custom timeout and reports it in the message", async () => {
+    await forgeDriver("UPDATE t SET a = 1", [], "execute", 30000);
+
+    expect(mockWithTimeout).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.stringContaining("within 30000ms (30 seconds)"),
+      30000,
+    );
+  });
+
+  it("does not apply a driver timeout when it is 0", async () => {
+    await forgeDriver("SELECT 1", [], "all", 0);
+    await forgeDriver("UPDATE t SET a = 1", [], "execute", 0);
+
+    expect(mockWithTimeout).not.toHaveBeenCalled();
+    expect(mockExecute).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not apply a driver timeout to DDL when it is 0", async () => {
+    mockGetOperationType.mockResolvedValue("DDL");
+
+    await forgeDriver("CREATE TABLE t (id INT)", [], "all", 0);
+
+    expect(mockWithTimeout).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [undefined, 10000],
+    [0, 0],
+    [2500, 2500],
+    [-1, 10000],
+    [Number.NaN, 10000],
+    [Number.POSITIVE_INFINITY, 10000],
+  ])("resolveQueryTimeoutMs(%s) = %s", (input, expected) => {
+    expect(resolveQueryTimeoutMs(input)).toBe(expected);
   });
 });

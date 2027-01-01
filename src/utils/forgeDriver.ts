@@ -7,8 +7,39 @@ import { getOperationType } from "./requestTypeContextUtils";
 import { withTimeout } from "./sqlUtils";
 import { SQL_API_ENDPOINTS } from "@forge/sql/out/sql";
 
-const timeoutMs = 10000;
-const timeoutMessage = `Atlassian @forge/sql did not return a response within ${timeoutMs}ms (${timeoutMs / 1000} seconds), so the request is blocked. Possible causes: slow query, network issues, or exceeding Forge SQL limits.`;
+/**
+ * Default time (ms) the driver waits for `@forge/sql` before failing a query.
+ * Forge SQL documents its own query limit of about 5 seconds, so this is a safety net above it.
+ */
+export const DEFAULT_QUERY_TIMEOUT_MS = 10000;
+
+/**
+ * Waits for a `@forge/sql` call, failing with a timeout error after `queryTimeoutMs`.
+ *
+ * `0` disables the driver-side timeout: the call is awaited as is, so it ends only when
+ * Atlassian Forge SQL closes the connection, or when the resolver or another platform timeout fires.
+ *
+ * A timeout does not cancel the call that is already running, so the statement can still finish
+ * on the database side. The outcome of a timed-out write is unknown, and the library does not retry it.
+ */
+function waitForForgeSql<T>(promise: Promise<T>, queryTimeoutMs: number): Promise<T> {
+  if (queryTimeoutMs === 0) {
+    return promise;
+  }
+  const message = `Atlassian @forge/sql did not return a response within ${queryTimeoutMs}ms (${queryTimeoutMs / 1000} seconds), so the request is blocked. Possible causes: slow query, network issues, or exceeding Forge SQL limits.`;
+  return withTimeout(promise, message, queryTimeoutMs);
+}
+
+/**
+ * Returns a valid driver timeout: a finite non-negative number, otherwise the default.
+ */
+export function resolveQueryTimeoutMs(queryTimeoutMs?: number): number {
+  return typeof queryTimeoutMs === "number" &&
+    Number.isFinite(queryTimeoutMs) &&
+    queryTimeoutMs >= 0
+    ? queryTimeoutMs
+    : DEFAULT_QUERY_TIMEOUT_MS;
+}
 
 /**
  * Metadata structure for Forge SQL query results.
@@ -154,6 +185,7 @@ async function processDDLResult(
 async function processExecuteMethod(
   query: string,
   params: unknown[] | undefined,
+  queryTimeoutMs: number,
 ): Promise<ForgeDriverResult> {
   const sqlStatement = sql.prepare<UpdateQueryResponse>(query);
 
@@ -161,7 +193,7 @@ async function processExecuteMethod(
     sqlStatement.bindParams(...params);
   }
 
-  const result = await withTimeout(sqlStatement.execute(), timeoutMessage, timeoutMs);
+  const result = await waitForForgeSql(sqlStatement.execute(), queryTimeoutMs);
   await saveMetaDataToContext(query, params ?? [], result.metadata as ForgeSQLMetadata);
   if (!result.rows) {
     return { rows: [[]] };
@@ -180,6 +212,7 @@ async function processExecuteMethod(
 async function processAllMethod(
   query: string,
   params: unknown[] | undefined,
+  queryTimeoutMs: number,
 ): Promise<ForgeDriverResult> {
   const sqlStatement = sql.prepare<unknown>(query);
 
@@ -187,7 +220,7 @@ async function processAllMethod(
     sqlStatement.bindParams(...params);
   }
 
-  const result = await withTimeout(sqlStatement.execute(), timeoutMessage, timeoutMs);
+  const result = await waitForForgeSql(sqlStatement.execute(), queryTimeoutMs);
   await saveMetaDataToContext(query, params ?? [], result.metadata as ForgeSQLMetadata);
 
   if (!result.rows) {
@@ -210,6 +243,7 @@ async function processAllMethod(
  * @param query - The SQL query to execute
  * @param params - Query parameters (may be undefined or empty array)
  * @param method - Execution method ("all" for SELECT, "execute" for UPDATE/INSERT/DELETE)
+ * @param queryTimeoutMs - Max time to wait for `@forge/sql` (default 10000 ms; `0` disables the driver timeout)
  * @returns Promise with query results compatible with Drizzle ORM
  *
  * @throws {Error} When DDL operations are called with parameters
@@ -230,28 +264,29 @@ export const forgeDriver = async (
   query: string,
   params: unknown[] | undefined,
   method: QueryMethod,
+  queryTimeoutMs?: number,
 ): Promise<ForgeDriverResult> => {
+  const timeout = resolveQueryTimeoutMs(queryTimeoutMs);
   const operationType = await getOperationType();
   // Handle DDL operations
   if (operationType === "DDL") {
-    const result = await withTimeout(
+    const result = await waitForForgeSql(
       sql
         .prepare(query, SQL_API_ENDPOINTS.EXECUTE_DDL)
         .bindParams(params ?? [])
         .execute(),
-      timeoutMessage,
-      timeoutMs,
+      timeout,
     );
     return await processDDLResult(query, params ?? [], method, result);
   }
 
   // Handle execute method (UPDATE, INSERT, DELETE)
   if (method === "execute") {
-    return await processExecuteMethod(query, params);
+    return await processExecuteMethod(query, params, timeout);
   }
 
   // Handle all method (SELECT)
-  return await processAllMethod(query, params);
+  return await processAllMethod(query, params, timeout);
 };
 
 /**
