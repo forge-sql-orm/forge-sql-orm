@@ -8,6 +8,11 @@ preserved verbatim. The project follows [Semantic Versioning](https://semver.org
 
 ## [2.3.1] - NEXT_RELEASE
 
+🔧 Changes
+
+- `topSlowestStatementLastHourTrigger` (deprecated since 2.1.15) no longer queries the database. It now only logs a warning and returns HTTP 200. Use `executeWithMetadata` in your resolvers instead.
+- `slowQuerySchedulerTrigger` is not affected and works as before.
+
 📦 Dependency Updates
 
 Updated npm dependencies to their latest versions to improve compatibility, security, and overall maintenance stability.
