@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2025 Vasyl Zakharchenko
 // SPDX-License-Identifier: MIT
 
-import { ForgeSqlOperation } from "../core/ForgeSQLQueryBuilder";
-import { slowQuerySchedulerTrigger, TriggerResponse } from "./";
+import { ForgeSqlOperation } from "../core";
+import { getHttpResponse, TriggerResponse } from "./";
 import { OperationType } from "../utils/requestTypeContextUtils";
 
 export interface TriggerOptions {
@@ -17,31 +17,33 @@ export interface TriggerOptions {
 
 /**
  * @deprecated This function is deprecated and will be removed in a future version.
+ * It no longer analyzes anything: it only logs a deprecation warning with `console.warn`
+ * and returns an HTTP 200 response containing the same message. The `orm` and `options`
+ * arguments are ignored and kept only for backward compatibility.
  *
- * This function was previously a complex implementation that directly queried
- * CLUSTER_STATEMENTS_SUMMARY tables to analyze query performance. However, this approach
- * had reliability issues with long-running functions where metadata could be evicted
- * before the function completes.
+ * Previously it queried the CLUSTER_STATEMENTS_SUMMARY tables directly. That was unreliable
+ * for long-running functions, because the statement metadata could be evicted before the
+ * function completed.
  *
- * The recommended replacement is to use the new observability system with `executeWithMetadata`:
- * - **TopSlowest mode** (default): Deterministic logging of SQL digests executed in resolvers
- * - **SummaryTable mode** (optional): Uses CLUSTER_STATEMENTS_SUMMARY with a short memory window
- * - Automatic fallback mechanisms for long-running functions
+ * Replacement: use the observability system with `executeWithMetadata` in your resolvers:
+ * - **TopSlowest mode** (default): deterministic logging of the SQL digests executed in a resolver
+ * - **SummaryTable mode** (optional): uses CLUSTER_STATEMENTS_SUMMARY with a short memory window
+ * - Automatic fallback for long-running functions
  * - More reliable post-mortem diagnostics for Timeout and OOM errors
  *
- * Note: `slowQuerySchedulerTrigger` is a different function that analyzes TiDB's slow query log
- * and is not a direct replacement for this function.
+ * Note: `slowQuerySchedulerTrigger` is a different function. It analyzes the TiDB slow query
+ * log and is not a direct replacement for this one.
  *
- * For more details on the improvements and migration path, see:
+ * For more details and the migration path, see:
  * https://community.developer.atlassian.com/t/practical-sql-observability-for-forge-apps-with-forge-sql-orm/123456
  *
- * @param orm - ForgeSQL ORM instance
- * @param options - Configuration options (currently passed to slowQuerySchedulerTrigger as a temporary wrapper)
- * @returns Promise<TriggerResponse<string>> - HTTP response with query results or error
+ * @param _orm - Ignored. ForgeSQL ORM instance, kept for backward compatibility
+ * @param _options - Ignored. Kept for backward compatibility
+ * @returns Promise<TriggerResponse<string>> - HTTP 200 response with the deprecation message
  *
  * @example
  * ```typescript
- * // Old usage (deprecated):
+ * // Old usage (deprecated, only logs a warning now):
  * await topSlowestStatementLastHourTrigger(forgeSQL, { hours: 1 });
  *
  * // New usage (recommended - use executeWithMetadata in your resolvers):
@@ -61,12 +63,17 @@ export interface TriggerOptions {
  * );
  * ```
  */
+/* eslint-disable @typescript-eslint/no-unused-vars -- arguments are kept for backward compatibility */
 export const topSlowestStatementLastHourTrigger = async (
-  orm: ForgeSqlOperation,
-  options?: TriggerOptions,
+  _orm: ForgeSqlOperation,
+  _options?: TriggerOptions,
 ): Promise<TriggerResponse<string>> => {
-  return slowQuerySchedulerTrigger(
-    orm,
-    options ? { timeout: 3000, hours: options.hours ?? 1 } : { timeout: 3000, hours: 1 },
-  );
+  const message =
+    "topSlowestStatementLastHourTrigger is deprecated and no longer performs any analysis. " +
+    "Use executeWithMetadata (TopSlowest or SummaryTable mode) in your resolvers instead, " +
+    "or slowQuerySchedulerTrigger to analyze the TiDB slow query log.";
+  // eslint-disable-next-line no-console
+  console.warn(message);
+  return getHttpResponse(200, message);
 };
+/* eslint-enable @typescript-eslint/no-unused-vars */
